@@ -39,15 +39,16 @@ export class SyncEngine{
  }
  enqueue(action,recordId,fields={},reason="",review={}){
   const current=byId(this.state.records,recordId);
-  if(this.state.queue.some(x=>x.recordId===recordId)||this.state.conflicts.some(x=>x.op.recordId===recordId))throw Error("Resolve the existing queued edit or conflict for this record first");
+  const queued=this.state.queue.filter(x=>x.recordId===recordId);
+  if((queued.length&&(action!=="checklist"||queued.some(x=>x.action!=="checklist")))||this.state.conflicts.some(x=>x.op.recordId===recordId))throw Error("Resolve the existing queued edit or conflict for this record first");
   if(!this.state.epoch)throw Error("Connect once to load this Hub before saving");
-  if(review.baseRev!==undefined&&review.baseRev!==(current?.rev||0))throw Error("Record changed while open. Close and inspect the current revision before retrying.");
-  const op={opId:randomId(),recordId,baseRev:current?.rev||0,action,fields,reason,epoch:this.state.epoch};
+  if(review.baseRev!==undefined&&review.baseRev!==(queued[0]?.baseRev??current?.rev??0))throw Error("Record changed while open. Close and inspect the current revision before retrying.");
+  const op={opId:randomId(),recordId,baseRev:queued.length?queued.at(-1).baseRev+1:current?.rev||0,action,fields,reason,epoch:this.state.epoch};
   if(action==="approve"||action==="complete")op.reviewBasis=review.reviewBasis||Object.fromEntries((current?.links||[]).map(id=>[id,byId(this.state.records,id)?.rev||0]));
-  this.save(s=>s.queue.push(op));return op;
+  this.save(s=>s.queue.push(op),action==="checklist"?"checklist":"local");return op;
  }
  discardConflict(id){this.save(s=>{s.conflicts=s.conflicts.filter(x=>x.op.opId!==id);});}
- discardQueued(id){this.save(s=>{s.queue=s.queue.filter(x=>x.opId!==id);});}
+ discardQueued(id){this.save(s=>{const op=s.queue.find(x=>x.opId===id);s.queue=s.queue.filter(x=>x.opId!==id&&!(op&&x.recordId===op.recordId&&x.baseRev>op.baseRev));});}
  async pull(){
   for(let i=0;i<60;i++){
    const data=await this.request("/api/pull?after="+this.state.cursor+"&epoch="+encodeURIComponent(this.state.epoch));
@@ -71,7 +72,7 @@ export class SyncEngine{
     // One atomic durable commit to local storage: ACK, authoritative revision and queue update together.
     this.save(s=>{
      if(result.ok)this.upsert(s,result.record);
-     else {this.upsert(s,result.current);s.conflicts.push({op,error:result.error,current:result.current||null});}
+     else {this.upsert(s,result.current);s.conflicts.push({op,error:result.error,current:result.current||null});for(const child of s.queue.filter(x=>x.recordId===op.recordId&&x.opId!==op.opId)){s.conflicts.push({op:child,error:"Earlier checklist change was rejected; inspect before retrying",current:result.current||null});}s.queue=s.queue.filter(x=>x.recordId!==op.recordId);}
      s.queue=s.queue.filter(x=>x.opId!==op.opId);
     },"remote");
    }
