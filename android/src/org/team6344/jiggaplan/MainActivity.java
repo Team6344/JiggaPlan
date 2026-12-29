@@ -20,7 +20,7 @@ import java.util.Set;
 
 public final class MainActivity extends Activity {
     private static final String HOST="appassets.androidplatform.net",ROOT="http://"+HOST+"/";
-    private static final Set<String> ASSETS=new HashSet<>(Arrays.asList("index.html","styles.css","app.js","sync.js","model.js","manifest.webmanifest","sw.js","assets/yale-jiggawattz.png","license.txt","notice.txt"));
+    private static final Set<String> ASSETS=new HashSet<>(Arrays.asList("index.html","styles.css","app.js","alerts.js","sync.js","model.js","manifest.webmanifest","sw.js","assets/yale-jiggawattz.png","assets/icon-192.png","assets/icon-512.png","assets/icon-maskable-512.png","license.txt","notice.txt"));
     private WebView web;
     private ValueCallback<Uri[]> chooser;
     private static final int PICK=101,SAVE=102;
