@@ -36,5 +36,5 @@ try{
  const student=await login("student-ui",{width:800,height:1280});
  assert.equal(await student.getByRole("button",{name:"Settings",exact:true}).count(),0);
  assert.deepEqual(errors,[]);
- console.log("PASS Admin attachment storage UI: defaults, rejected invalid limits, save, usage refresh, reload persistence, no uploads, Coach/Student exclusion");
+ console.log("PASS Admin attachment storage UI: defaults, rejected invalid limits, save, usage refresh, reload persistence, no quota-panel upload controls, Coach/Student exclusion");
 }finally{await browser.close();await new Promise(r=>server.close(r));store.close();rmSync(root,{recursive:true,force:true});}

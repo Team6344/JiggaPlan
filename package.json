@@ -1,6 +1,6 @@
 {
   "name": "jiggaplan",
-  "version": "0.0.1-beta.13",
+  "version": "0.0.1-beta.14",
   "private": true,
   "type": "module",
   "license": "GPL-3.0-only",
@@ -8,6 +8,6 @@
   "scripts": {
     "start": "node --experimental-sqlite server/index.js",
     "test": "node --experimental-sqlite --test tests/*.test.js",
-    "check": "node --check server/index.js && node --check server/store.js && node --check server/maintenance.js && node --check server/attachment-storage.js && node --check web/alerts.js && node --check web/app.js && node --check web/sync.js && node --check web/sw.js"
+    "check": "node --check server/index.js && node --check server/store.js && node --check server/maintenance.js && node --check server/attachment-storage.js && node --check server/task-attachments.js && node --check server/season-template.js && node --check web/alerts.js && node --check web/app.js && node --check web/sync.js && node --check web/sw.js"
   }
 }

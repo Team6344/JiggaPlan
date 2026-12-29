@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 // Offline host operator only. Not imported by the HTTP server.
 import { DatabaseSync } from "node:sqlite";
-import { randomBytes, randomUUID, scryptSync } from "node:crypto";
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readSync, realpathSync, rmSync } from "node:fs";
+import { randomBytes, randomUUID, scryptSync, createHash } from "node:crypto";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readSync, realpathSync, rmSync, openSync, closeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 const dbName="jiggaplan.sqlite", aliasPattern=/^[a-z0-9_-]{3,40}$/;
@@ -53,6 +53,19 @@ function checkNewDestination(source,dest){
  regularFile(join(source,dbName));
  return {source,dest};
 }
+function validateAttachmentBackup(db,root){
+ if(!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='task_attachments'").get())return;
+ const epoch=db.prepare("SELECT value FROM meta WHERE key='epoch'").get()?.value;
+ const rows=db.prepare("SELECT id,size,sha256 FROM task_attachments WHERE epoch=?").all(epoch);
+ for(const row of rows){
+  if(!/^[a-f0-9-]{36}$/.test(row.id)||!Number.isSafeInteger(row.size)||row.size<1||row.size>100*1024*1024||!/^[a-f0-9]{64}$/.test(row.sha256))fail("Invalid attachment metadata");
+  const path=join(root,"attachments",row.id+".bin");
+  if(!existsSync(path)||!lstatSync(path).isFile()||lstatSync(path).size!==row.size)fail("Attachment bytes missing or incomplete");
+  const fd=openSync(path,"r"),hash=createHash("sha256"),buf=Buffer.alloc(65536);
+  try{let n;while((n=readSync(fd,buf,0,buf.length,null))>0)hash.update(buf.subarray(0,n));}finally{closeSync(fd);}
+  if(hash.digest("hex")!==row.sha256)fail("Attachment checksum mismatch");
+ }
+}
 function copyChecked(source,dest,restore){
  ({source,dest}=checkNewDestination(source,dest));
  // Exclusive fresh directory; never modify source or overwrite existing appdata.
@@ -61,8 +74,10 @@ function copyChecked(source,dest,restore){
   for(const n of readdirSync(source))cpSync(join(source,n),join(dest,n),{recursive:true,errorOnExist:true,force:false,preserveTimestamps:true});
   chmodSync(dest,0o700);
   const result=openExisting(join(dest,dbName),db=>{
+   validateAttachmentBackup(db,dest);
    if(!restore)return {directory:dest};
-   const epoch=randomUUID();
+   const previousEpoch=db.prepare("SELECT value FROM meta WHERE key='epoch'").get()?.value,epoch=randomUUID();
+   if(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='task_attachments'").get())db.prepare("UPDATE task_attachments SET epoch=? WHERE epoch=?").run(epoch,previousEpoch);
    db.prepare("UPDATE meta SET value=? WHERE key='epoch'").run(epoch);
    db.exec("DELETE FROM sessions; DELETE FROM ops;");
    audit(db,"offline-full-restore","dataset","Prepared stopped-volume restore; epoch rotated and sessions revoked",[]);

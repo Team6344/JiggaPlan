@@ -206,3 +206,6 @@ html[data-sync-condition=offline] dialog::backdrop,html[data-sync-condition=erro
 @media(max-width:550px){#nav{overflow-x:auto}#nav button{min-width:65px;padding:4px;font-size:12px}#nav button:nth-child(2){min-width:76px}}
 .alert-row{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
 .alert-row strong{flex-grow:1}.alert-row p{margin:.2rem 0;flex-basis:100%}
+
+/* Bulk edit dialog: an accessible, opt-in list rather than extra student board controls. */
+.bulk-list{max-height:min(42vh,25rem);overflow-y:auto;border:1px solid #47536a;border-radius:.5rem;padding:.4rem}.bulk-row,.bulk-review-row{display:flex;gap:.65rem;align-items:flex-start;padding:.55rem;border-bottom:1px solid #47536a}.bulk-row input[type=checkbox]{width:1.2rem;height:1.2rem;min-width:1.2rem;flex:0 0 auto}.bulk-row span,.bulk-review-row{display:flex;flex-direction:column;min-width:0}.bulk-form{margin-top:.6rem}.bulk-review-row .small{overflow-wrap:anywhere}

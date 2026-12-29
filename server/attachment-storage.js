@@ -1,7 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-// Local Hub attachment policy. Beta 13 exposes policy/usage only; no binary
-// upload, download or storage URL is exposed to HTTP clients. The admission
-// guard below is designed for the later scoped upload feature.
+// Local Hub attachment policy and bounded private file staging.
 import {randomUUID} from "node:crypto";
 import {accessSync,constants,closeSync,fsyncSync,lstatSync,mkdirSync,openSync,readdirSync,renameSync,rmSync,statfsSync,writeSync} from "node:fs";
 import {dirname,join,resolve} from "node:path";
@@ -53,7 +51,7 @@ export class AttachmentStorage{
   return {usedBytes,fileCount,reservedBytes,diskFreeBytes,diskReserveBytes:FLOOR};
  }
  status(actor){
-  this.admin(actor);const p=this.policy(),caps={...p,uploadsEnabled:false,scope:"appdata/attachments",maxFileBytes:p.maxFileMiB*MiB,totalBytes:p.totalMiB*MiB};
+  this.admin(actor);const p=this.policy(),caps={...p,uploadsEnabled:true,scope:"appdata/attachments",maxFileBytes:p.maxFileMiB*MiB,totalBytes:p.totalMiB*MiB};
   try{const u=this.usage();return {...caps,...u,available:true,remainingBytes:Math.max(0,Math.min(caps.totalBytes-u.usedBytes-u.reservedBytes,u.diskFreeBytes-FLOOR-u.reservedBytes))};}
   catch{return {...caps,available:false,usedBytes:null,fileCount:null,reservedBytes:null,diskFreeBytes:null,diskReserveBytes:FLOOR,remainingBytes:0};}
  }
@@ -68,9 +66,7 @@ export class AttachmentStorage{
   });
   return this.status(actor);
  }
- // Called before any future binary transfer. Do not make HTTP routes call
- // this until actor/record authorization, attachment metadata, epoch, and
- // client behavior are designed and reviewed. One Hub process owns /data.
+ // Called before a transfer. One Hub process owns /data.
  reserve(size){
   const p=this.policy();
   if(!Number.isSafeInteger(size)||size<1||size>p.maxFileMiB*MiB)fail("Attachment exceeds per-file limit or has no valid declared size",413);
@@ -80,7 +76,7 @@ export class AttachmentStorage{
   const id=randomUUID();this.reservations.set(id,{size,writing:false});return id;
  }
  release(id){const r=this.reservations.get(id);if(r&&!r.writing)this.reservations.delete(id);}
- // Internal staged write primitive (no route). The generated key, never a
+ // Internal staged write primitive. The generated key, never a
  // client filename/path, is the only resulting pathname. Bound bytes again
  // while reading and atomically publish only a complete file of exact size.
  async writeReserved(id,chunks){

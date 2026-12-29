@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { Store,StoreError } from "./store.js";
 import { AttachmentStorage } from "./attachment-storage.js";
+import { TaskAttachments } from "./task-attachments.js";
 const root=fileURLToPath(new URL("../web/",import.meta.url));
 const files={"/":"index.html","/index.html":"index.html","/app.js":"app.js","/alerts.js":"alerts.js","/sync.js":"sync.js","/model.js":"model.js","/styles.css":"styles.css","/manifest.webmanifest":"manifest.webmanifest","/sw.js":"sw.js","/assets/yale-jiggawattz.png":"assets/yale-jiggawattz.png","/assets/icon-192.png":"assets/icon-192.png","/assets/icon-512.png":"assets/icon-512.png","/assets/icon-maskable-512.png":"assets/icon-maskable-512.png","/license.txt":"../LICENSE","/notice.txt":"../NOTICE.md"};
 const mime={".html":"text/html; charset=UTF-8",".js":"text/javascript; charset=UTF-8",".css":"text/css; charset=UTF-8",".webmanifest":"application/manifest+json",".png":"image/png",".txt":"text/plain; charset=UTF-8",".md":"text/plain; charset=UTF-8"};
@@ -23,13 +24,13 @@ async function readJson(req,max=64*1024){
 }
 const json=(res,status,data)=>{res.writeHead(status,{"Content-Type":"application/json; charset=UTF-8","Cache-Control":"no-store"});res.end(JSON.stringify(data));};
 export function makeServer(store,{hosts=[]}={}){
- const failed=new Map(),attachmentStorage=new AttachmentStorage(store);
+ const failed=new Map(),attachmentStorage=new AttachmentStorage(store),taskAttachments=new TaskAttachments(store,attachmentStorage);
  const server=createServer(async(req,res)=>{
   res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","no-referrer");res.setHeader("X-Frame-Options","DENY");
   if(!hostAllowed(req.headers.host,hosts))return json(res,400,{error:"Hub host not authorized; add trusted hostname to JIGGAPLAN_ALLOWED_HOSTS"});
   let url;try{url=new URL(req.url,"http://localhost");}catch{return json(res,400,{error:"Invalid path"});}
   const path=url.pathname,method=req.method;
-  if(path==="/health")return json(res,200,{status:"ok",version:"0.0.1-beta.13"});
+  if(path==="/health")return json(res,200,{status:"ok",version:"0.0.1-beta.14"});
   if(path.startsWith("/api/")){
    const supplied=req.headers.origin;
    const native=supplied===originNative||supplied===originNativeSecure;
@@ -49,15 +50,32 @@ export function makeServer(store,{hosts=[]}={}){
     }
     const actor=store.session(token);
     if(path==="/api/logout"&&method==="POST"){store.logout(token);return json(res,200,{ok:true});}
-    if(path==="/api/me"&&method==="GET")return json(res,200,{account:actor,epoch:store.epoch(),ownership:store.ownership(actor)});
+    if(path==="/api/me"&&method==="GET")return json(res,200,{account:actor,epoch:store.epoch(),ownership:{...store.ownership(actor),attachments:1}});
     if(path==="/api/alerts"&&method==="GET")return json(res,200,store.alerts(actor));
     if(path==="/api/alerts"&&method==="POST")return json(res,200,store.alerts(actor,await readJson(req)));
     if(path==="/api/pull"&&method==="GET")return json(res,200,store.pull(Number(url.searchParams.get("after")||0),url.searchParams.get("epoch")));
     if(path==="/api/op"&&method==="POST"){const result=store.operate(actor,await readJson(req));return json(res,200,result);}
+    if(path==="/api/bulk-tasks"&&method==="POST")return json(res,200,store.bulkTasks(actor,await readJson(req)));
     if(path==="/api/history"&&method==="GET")return json(res,200,{events:store.history(url.searchParams.get("id"))});
     if(path==="/api/accounts"&&method==="GET")return json(res,200,{accounts:store.listAccounts(actor)});
     if(path==="/api/accounts"&&method==="POST")return json(res,201,{account:store.createAccount(actor,await readJson(req))});
     if(path==="/api/accounts/edit"&&method==="POST")return json(res,200,{account:store.editAccount(actor,await readJson(req))});
+    if(path.startsWith("/api/task-attachments")){
+     const q=url.searchParams,context={recordId:q.get("recordId"),epoch:q.get("epoch"),rev:Number(q.get("rev"))};
+     if(path==="/api/task-attachments"&&method==="GET")return json(res,200,taskAttachments.list(token,context));
+     if(path==="/api/task-attachments"&&method==="POST"){
+      const size=Number(q.get("size")),wire=req.headers["content-length"];
+      if(wire!==undefined&&Number(wire)!==size)throw new StoreError("Content length does not match declared size",400);
+      if(req.headers["content-type"]!=="application/octet-stream")throw new StoreError("Use a binary attachment request",415);
+      return json(res,201,await taskAttachments.upload(token,context,{name:q.get("name"),size},req));
+     }
+     if(path==="/api/task-attachments/download"&&method==="GET"){
+      const {file,stream}=taskAttachments.download(token,context,q.get("id"));
+      res.writeHead(200,{"Content-Type":"application/octet-stream","Content-Disposition":'attachment; filename="'+file.name+'"',"Content-Length":file.size,"Cache-Control":"no-store"});
+      stream.on("error",()=>res.destroy());res.on("close",()=>stream.destroy());stream.pipe(res);return;
+     }
+     if(path==="/api/task-attachments/remove"&&method==="POST")return json(res,200,taskAttachments.remove(token,context,q.get("id")));
+    }
     if(path==="/api/attachment-storage"&&method==="GET")return json(res,200,attachmentStorage.status(actor));
     if(path==="/api/attachment-storage"&&method==="POST"){attachmentStorage.admin(actor);return json(res,200,attachmentStorage.update(actor,await readJson(req)));}
     if(path==="/api/audit"&&method==="GET")return json(res,200,store.userAudit(actor,{user:url.searchParams.get("user")||"",offset:Number(url.searchParams.get("offset")||0)}));
@@ -66,6 +84,9 @@ export function makeServer(store,{hosts=[]}={}){
     if(path==="/api/views/delete"&&method==="POST"){store.deleteView(actor,(await readJson(req)).id);return json(res,200,{ok:true});}
     if(path==="/api/accounts/password"&&method==="POST")return json(res,200,store.resetPassword(actor,await readJson(req)));
     if(path==="/api/accounts/disable"&&method==="POST"){store.disableAccount(actor,(await readJson(req)).username);return json(res,200,{ok:true});}
+    if(path==="/api/templates/export"&&method==="POST")return json(res,200,store.exportSeasonTemplate(actor,await readJson(req)));
+    if(path==="/api/templates/preview"&&method==="POST")return json(res,200,store.previewSeasonTemplate(actor,await readJson(req,6*1024*1024)));
+    if(path==="/api/templates/create"&&method==="POST")return json(res,201,store.createSeasonTemplate(actor,await readJson(req,6*1024*1024)));
     if(path==="/api/export"&&method==="GET")return json(res,200,store.export(actor));
     if(path==="/api/reset-sample"&&method==="POST")return json(res,200,store.resetSample(actor,await readJson(req)));
     if(path==="/api/restore"&&method==="POST"){const b=await readJson(req,25*1024*1024);return json(res,200,store.restore(actor,b.backup,b.confirm));}

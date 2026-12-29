@@ -12,6 +12,8 @@ import android.view.WindowInsets;
 import android.webkit.*;
 import android.widget.FrameLayout;
 import android.widget.Toast;
+import android.provider.DocumentsContract;
+import android.util.Base64;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -23,8 +25,12 @@ public final class MainActivity extends Activity {
     private static final Set<String> ASSETS=new HashSet<>(Arrays.asList("index.html","styles.css","app.js","alerts.js","sync.js","model.js","manifest.webmanifest","sw.js","assets/yale-jiggawattz.png","assets/icon-192.png","assets/icon-512.png","assets/icon-maskable-512.png","license.txt","notice.txt"));
     private WebView web;
     private ValueCallback<Uri[]> chooser;
-    private static final int PICK=101,SAVE=102;
+    private static final int PICK=101,SAVE=102,SAVEBINARY=103;
     private byte[] pendingExport;
+    private long binaryExpected=0,binaryWritten=0;
+    private boolean binaryPicking;
+    private OutputStream binaryOutput;
+    private Uri binaryUri;
 
     private static boolean privateLan(String host){
         if("localhost".equals(host))return true;
@@ -86,14 +92,61 @@ public final class MainActivity extends Activity {
             final byte[] bytes=content.getBytes(StandardCharsets.UTF_8);
             if(bytes.length>25*1024*1024)return;
             runOnUiThread(()->{
-                if(web.getUrl()==null||!web.getUrl().startsWith(ROOT)||pendingExport!=null)return;
+                if(web.getUrl()==null||!web.getUrl().startsWith(ROOT)||pendingExport!=null||binaryPicking||binaryOutput!=null)return;
                 pendingExport=bytes;try{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("application/json");i.putExtra(Intent.EXTRA_TITLE,name);startActivityForResult(i,SAVE);}catch(Exception e){pendingExport=null;Toast.makeText(MainActivity.this,"Cannot open file picker",Toast.LENGTH_LONG).show();}
             });
         }
+        @JavascriptInterface public boolean beginBinarySave(String name,long size){
+            if(name==null||!name.matches("[A-Za-z0-9][A-Za-z0-9 ._-]{0,119}")||name.contains("..")||!name.toLowerCase(java.util.Locale.ROOT).matches(".*\\.(pdf|jpg|jpeg|png|txt)")||size<1||size>100L*1024*1024)return false;
+            synchronized(MainActivity.this){if(binaryPicking||binaryOutput!=null||pendingExport!=null)return false;binaryPicking=true;binaryExpected=size;binaryWritten=0;}
+            runOnUiThread(()->{
+                if(web==null||web.getUrl()==null||!web.getUrl().startsWith(ROOT)){clearBinary(false);return;}
+                try{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("application/octet-stream");i.putExtra(Intent.EXTRA_TITLE,name);startActivityForResult(i,SAVEBINARY);}
+                catch(Exception e){clearBinary(false);binaryEvent(false);}
+            });return true;
+        }
+        @JavascriptInterface public boolean saveBinaryChunk(String encoded){
+            if(encoded==null||encoded.length()>48000)return false;
+            synchronized(MainActivity.this){
+                if(binaryOutput==null)return false;
+                try{byte[] bytes=Base64.decode(encoded,Base64.NO_WRAP);if(bytes.length==0||bytes.length>32768||binaryWritten+bytes.length>binaryExpected)return false;binaryOutput.write(bytes);binaryWritten+=bytes.length;return true;}
+                catch(Exception e){return false;}
+            }
+        }
+        @JavascriptInterface public boolean finishBinarySave(){
+            synchronized(MainActivity.this){
+                if(binaryOutput==null||binaryWritten!=binaryExpected){clearBinary(true);return false;}
+                try{binaryOutput.close();}catch(Exception e){clearBinary(true);return false;}
+                binaryOutput=null;binaryUri=null;binaryExpected=0;binaryWritten=0;return true;
+            }
+        }
+        @JavascriptInterface public void abortBinarySave(){clearBinary(true);}
+    }
+    private void binaryEvent(boolean selected){
+        if(web!=null&&web.getUrl()!=null&&web.getUrl().startsWith(ROOT))web.evaluateJavascript("window.dispatchEvent(new Event('"+(selected?"jiggaplan-binary-ready":"jiggaplan-binary-cancel")+"'))",null);
+    }
+    private synchronized void clearBinary(boolean deletePartial){
+        if(binaryOutput!=null)try{binaryOutput.close();}catch(IOException ignored){}
+        binaryOutput=null;
+        // Only a URI created explicitly in the save picker may be removed.
+        if(deletePartial&&binaryUri!=null)try{DocumentsContract.deleteDocument(getContentResolver(),binaryUri);}catch(Exception ignored){}
+        binaryUri=null;binaryPicking=false;binaryExpected=0;binaryWritten=0;
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         if(request==PICK&&chooser!=null){chooser.onReceiveValue(result==RESULT_OK&&data!=null&&data.getData()!=null?new Uri[]{data.getData()}:null);chooser=null;}
+        if(request==SAVEBINARY){
+            boolean selected=false;
+            synchronized(this){
+                if(binaryPicking&&result==RESULT_OK&&data!=null&&data.getData()!=null){
+                    binaryUri=data.getData();try{binaryOutput=getContentResolver().openOutputStream(binaryUri,"wt");selected=binaryOutput!=null;}catch(Exception ignored){}
+                    if(!selected)clearBinary(true);
+                }
+                binaryPicking=false;
+                if(!selected)clearBinary(false);
+            }
+            binaryEvent(selected);
+        }
         if(request==SAVE){
             byte[] bytes=pendingExport;pendingExport=null;
             if(result==RESULT_OK&&data!=null&&data.getData()!=null&&bytes!=null){
@@ -103,5 +156,5 @@ public final class MainActivity extends Activity {
         }
     }
     @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}
-    @Override protected void onDestroy(){if(chooser!=null){chooser.onReceiveValue(null);chooser=null;}pendingExport=null;if(web!=null){web.removeJavascriptInterface("JiggaPlanNative");web.destroy();}super.onDestroy();}
+    @Override protected void onDestroy(){if(chooser!=null){chooser.onReceiveValue(null);chooser=null;}pendingExport=null;clearBinary(true);if(web!=null){web.removeJavascriptInterface("JiggaPlanNative");web.destroy();}super.onDestroy();}
 }

@@ -19,7 +19,7 @@ test("persistent Admin attachment policy, independent byte quotas and concurrent
   s=new Store(db,{adminPassword:password,demo:true});const admin=s.authenticate("coach",password).account;
   let storage=new AttachmentStorage(s,{diskSpace:largeDisk});
   let info=storage.status(admin);
-  assert.equal(info.maxFileMiB,10);assert.equal(info.totalMiB,1024);assert.equal(info.usedBytes,0);assert.equal(info.uploadsEnabled,false);assert.equal(info.scope,"appdata/attachments");
+  assert.equal(info.maxFileMiB,10);assert.equal(info.totalMiB,1024);assert.equal(info.usedBytes,0);assert.equal(info.uploadsEnabled,true);assert.equal(info.scope,"appdata/attachments");
   assert.equal(lstatSync(join(dir,"attachments")).mode&0o777,0o700);
   assert.throws(()=>storage.update(admin,{maxFileMiB:0,totalMiB:1}),status(400));
   assert.throws(()=>storage.update(admin,{maxFileMiB:1,totalMiB:0}),status(400));
@@ -66,7 +66,7 @@ test("actual disk-space reserve, private directory policy, unexpected entries re
   assert.equal(storage.status(admin).available,true);assert.deepEqual(readdirSync(root),[]);
  }finally{s.close();rmSync(dir,{recursive:true,force:true});}
 });
-test("HTTP Admin-only quota endpoints; no file upload/download route or public access; durable config and full stopped appdata restore",async()=>{
+test("HTTP Admin-only quota endpoints; no legacy or public file upload/download route; durable config and full stopped appdata restore",async()=>{
  const dir=fixture(),source=join(dir,"source"),file=join(source,"jiggaplan.sqlite"),backup=join(dir,"backup"),restored=join(dir,"restore");
  let s,server;
  try{
@@ -82,7 +82,7 @@ test("HTTP Admin-only quota endpoints; no file upload/download route or public a
   }
   assert.equal((await req("/api/attachment-storage",null)).status,401);
   const initial=await (await req("/api/attachment-storage",login.token)).json();
-  assert.equal(initial.available,true);assert.equal(initial.usedBytes,0);assert.equal(initial.uploadsEnabled,false);
+  assert.equal(initial.available,true);assert.equal(initial.usedBytes,0);assert.equal(initial.uploadsEnabled,true);
   const updated=await req("/api/attachment-storage",login.token,"POST",{maxFileMiB:2,totalMiB:20});assert.equal(updated.status,200);
   assert.equal((await updated.json()).totalMiB,20);
   assert.equal((await req("/api/attachments",login.token,"POST",{data:"ignored"})).status,404);

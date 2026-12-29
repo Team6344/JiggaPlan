@@ -115,6 +115,7 @@ function scopeIds(){if(authInvalid||!account||!["lead","mentor","admin"].include
 function scopeTitle(){if(previewWorkspace)return viewOf(previewWorkspace)?.name||previewAccount(previewWorkspace)?.username||title(previewWorkspace);return account?.viewName||title(account?.workspaceId);}
 function roleName(a){return a.role==="admin"?"Admin":a.role==="mentor"?"Coach":"Student";}
 function scopedRecord(r){const scope=scopeIds();return scope===null||scope.includes(r.workspaceId)||scope.includes(r.id);}
+function scopedSeasons(){const scope=scopeIds(),seasons=active("season");return scope===null?seasons:seasons.filter(r=>active("workspace").some(w=>w.seasonId===r.id&&scope.includes(w.id)));}
 function matchesSearch(r){return !taskSearch.trim()||r.title.toLocaleLowerCase().includes(taskSearch.trim().toLocaleLowerCase());}
 function filtered(r){return scopedRecord(r)&&r.status!=="archived"&&(!filters.season||r.seasonId===filters.season||r.id===filters.season)&&(!filters.workspace||r.workspaceId===filters.workspace||r.recipientId===filters.workspace||r.id===filters.workspace)&&(!filters.project||r.projectId===filters.project||r.id===filters.project);}
 function pending(r){return uiState?.queue.find(x=>x.recordId===r.id);}
@@ -209,7 +210,7 @@ function render(){
  const s=uiState,preview=account.role==="admin"&&!!previewWorkspace;
  // Preserve explicit filters even if a delta, role edit or workspace removal
  // leaves no matching options. Choosing "All" is always an explicit user action.
- const seasons=active("season");if(seasons.length===1&&!filters.season)filters.season=seasons[0].id;
+ const seasons=scopedSeasons();if(seasons.length===1&&!filters.season)filters.season=seasons[0].id;
  const key=JSON.stringify([s.records,s.queue,s.conflicts,s.epoch,s.ownership,account.role,accountWorkspaceIds(account),account.viewName,view,filters,taskSearch,flowFull,flowHighlight,boardSort,timelineOffset,timelineMode,timelineFrom,timelineTo,flowFocus,localDay(),previewWorkspace,customViews,previewAccounts,hubConfirmed,authInvalid]);
  if(key===renderKey)return;renderKey=key;graphCache.clear();document.body.classList.toggle("flow-full-open",view==="flow"&&flowFull&&!authInvalid);
  const oldScroll={x:window.scrollX,y:window.scrollY,board:$("content").querySelector(".board")?.scrollLeft||0,timeline:$("content").querySelector(".timeline-scroll")?.scrollLeft||0,flowX:$("content").querySelector(".flow-scroll")?.scrollLeft||0,flowY:$("content").querySelector(".flow-scroll")?.scrollTop||0};
@@ -264,6 +265,7 @@ function render(){
   const sort=choose([["due","Due date"],["title","Title"],["workspace","Workspace"]],boardSort,{"aria-label":"Sort tasks"});
   sort.addEventListener("change",()=>{boardSort=sort.value;render();});
   top.append(field("Sort tasks",sort));if(taskSearch.trim())top.append(chip(list.length+" matches"));
+  if(canApprove(account)&&!previewWorkspace&&ownershipInfo()?.bulkTasks===1)top.append(btn("Bulk edit tasks",()=>bulkTaskEditor(list),"",!hubConfirmed||!list.length));
   const group=["Waiting","Ready","In progress","Review","Done"];
   const actual=r=>{const g=graphFor(r);if(!r.isIdea&&(g.current==="pending"||g.current==="unverified"||g.waiting.length&&["Ready","In progress","Done"].includes(boardStatus(r,records()))))return "Waiting";return boardStatus(r,records());};
   const next=list.filter(r=>["Ready","In progress"].includes(actual(r))&&!r.isIdea).sort((a,b)=>(actual(a)==="In progress"?0:1)-(actual(b)==="In progress"?0:1)||sortByDue(a,b));
@@ -276,6 +278,79 @@ function render(){
   for(const phase of ["before","during","after"]){const items=list.filter(r=>r.phase===phase);content.append(box(phase+" meeting",...items.map(recordCard),items.length?null:text("No items"))); }
  }else{const panel=make("div",{class:"grid"});for(const r of list)panel.append(recordCard(r));content.append(panel,list.length?null:text("No matching records."));}
  }finally{restorePosition();}
+}
+
+// Bulk planning is a separate opt-in dialog for coaches/admins. Students
+// continue using the normal board. Never enqueue a bulk edit offline.
+function bulkTaskAvailable(){return engine&&canApprove(account)&&!previewWorkspace&&!authInvalid&&hubConfirmed&&navigator.onLine!==false&&ownershipInfo()?.bulkTasks===1;}
+function bulkTaskEditor(visibleTasks){
+ if(!bulkTaskAvailable()){say("Connect to the Hub before bulk editing.");return;}
+ const initialEngine=engine,epoch=uiState.epoch,all=visibleTasks.filter(r=>r.rev>0&&!r.isIdea&&["draft","in-progress","returned"].includes(r.status)&&!pending(r)&&!conflicts(r).length);
+ const selected=new Set(),checks=new Map(),content=make("div",{}),count=make("p",{class:"small","role":"status"}),error=make("p",{class:"warning",role:"alert",hidden:true});
+ const dueMode=choose([["","Keep due dates"],["set","Set due date"],["shift","Shift existing due dates"],["clear","Clear due dates"]],"",{"aria-label":"Bulk due date change"});
+ const date=make("input",{type:"date","aria-label":"Bulk due date"});
+ const days=make("input",{type:"number",min:-3650,max:3650,step:1,placeholder:"e.g. 7 or -7","aria-label":"Bulk due date shift"});
+ const dateField=field("New due date",date),daysField=field("Days (+ later, − earlier)",days);
+ const owner=choose([["","Keep assignment"]],"",{"aria-label":"Bulk assignment"});
+ const project=choose([["","Keep project"]],"",{"aria-label":"Bulk project"});
+ const rows=()=>all.filter(r=>selected.has(r.id));
+ function replaceChoices(select,values){const previous=select.value;select.replaceChildren(...values.map(([value,label])=>make("option",{value,selected:value===previous},label)));if(!values.some(([value])=>value===previous))select.value=values[0][0];}
+ function refresh(){
+  const list=rows(),workspaces=[...new Set(list.map(r=>r.workspaceId))],seasons=[...new Set(list.map(r=>r.seasonId))];
+  count.textContent=list.length+" / "+all.length+" eligible visible tasks selected (maximum 200)";
+  for(const [id,check]of checks){check.checked=selected.has(id);check.disabled=selected.size>=200&&!check.checked;}
+  const eligible=ownershipInfo()?.eligibleByWorkspace||{},common=workspaces.length?(eligible[workspaces[0]]||[]).filter(a=>workspaces.every(w=>(eligible[w]||[]).includes(a))):[];
+  replaceChoices(owner,[["","Keep assignment"],["workspace","Assign to each workspace team"],["unassigned","Unassign"],...common.map(a=>["account:"+a,a])]);
+  replaceChoices(project,[["","Keep project"],["clear","No project"],...active("project").filter(p=>seasons.length===1&&p.seasonId===seasons[0]).map(p=>["id:"+p.id,p.title])]);
+  dateField.hidden=dueMode.value!=="set";daysField.hidden=dueMode.value!=="shift";
+ }
+ dueMode.addEventListener("change",refresh);
+ const selection=make("div",{class:"bulk-list",role:"group","aria-label":"Select visible tasks"});
+ for(const r of all){const check=make("input",{type:"checkbox","aria-label":"Select "+r.title,onchange:()=>{if(check.checked&&selected.size<200)selected.add(r.id);else selected.delete(r.id);refresh();}});checks.set(r.id,check);selection.append(make("label",{class:"bulk-row"},check,make("span",{},make("strong",{},r.title),make("span",{class:"small"},title(r.workspaceId)+(r.projectId?" · "+title(r.projectId):"")+" · "+(r.due||"No due date")))));}
+ const selectAll=btn("Select all visible",()=>{selected.clear();all.slice(0,200).forEach(r=>selected.add(r.id));refresh();});
+ const clear=btn("Clear selection",()=>{selected.clear();refresh();});
+ const form=make("section",{class:"panel bulk-form"},make("h3",{},"Choose changes"),field("Due dates",dueMode),dateField,daysField,field("Assignment",owner),field("Project",project));
+ const report=message=>{error.hidden=false;error.textContent=message;};
+ function review(){
+  error.hidden=true;
+  try{
+   if(!bulkTaskAvailable()||engine!==initialEngine||epoch!==uiState.epoch)throw Error("Hub or account changed. Reopen bulk edit after sync.");
+   if(!selected.size)throw Error("Select at least one task.");
+   const list=rows(),change={};
+   if(dueMode.value==="set"){if(!date.value)throw Error("Choose a date.");change.due={mode:"set",date:date.value};}
+   if(dueMode.value==="shift"){const n=Number(days.value);if(!Number.isInteger(n)||!n||Math.abs(n)>3650)throw Error("Choose a nonzero whole number of days, up to 3650.");change.due={mode:"shift",days:n};}
+   if(dueMode.value==="clear")change.due={mode:"clear"};
+   if(owner.value)change.owner=owner.value.startsWith("account:")?{mode:"account",username:owner.value.slice(8)}:{mode:owner.value};
+   if(project.value)change.projectId=project.value==="clear"?"":project.value.slice(3);
+   if(!Object.keys(change).length)throw Error("Choose at least one change.");
+   const op={opId:randomId(),epoch,items:list.map(r=>({id:r.id,baseRev:r.rev})),changes:change,confirm:"APPLY BULK TASK EDIT"};
+   // Review each selected task and concrete old/new values, even if unchanged.
+   const reviewRows=make("div",{class:"bulk-list",role:"group","aria-label":"Review bulk task changes"});
+   for(const r of list){
+    const parts=[];
+    if(change.due){const d=change.due.mode==="set"?change.due.date:change.due.mode==="clear"?"":r.due?shiftDate(r.due,change.due.days):null;if(d===null)throw Error("Cannot shift a task without a due date: "+r.title);parts.push("Due: "+(r.due||"None")+" → "+(d||"None"));}
+    if(change.owner)parts.push("Owner: "+ownerLabel(r)+" → "+(change.owner.mode==="workspace"?"Workspace team":change.owner.mode==="account"?change.owner.username:"Unassigned"));
+    if(Object.hasOwn(change,"projectId"))parts.push("Project: "+title(r.projectId)+" → "+title(change.projectId));
+    reviewRows.append(make("div",{class:"bulk-review-row"},make("strong",{},r.title),make("div",{class:"small"},parts.join(" · "))));
+   }
+   const msg=make("p",{role:"status",class:"small"}),confirmButton=btn("Apply bulk changes",async()=>{
+    if(!bulkTaskAvailable()||engine!==initialEngine||epoch!==uiState.epoch){msg.textContent="Connect to the original Hub/account and sync before applying.";return;}
+    if(busy){msg.textContent="Sync is running. Try again after it finishes.";return;}
+    if(op.items.some(x=>initialEngine.state.queue.some(q=>q.recordId===x.id)||initialEngine.state.conflicts.some(c=>c.op.recordId===x.id))){msg.textContent="Resolve queued or conflicted edits before applying.";return;}
+    confirmButton.disabled=true;back.disabled=true;msg.textContent="Applying the entire batch on the Hub…";
+    try{
+     const result=await request("/api/bulk-tasks","POST",op);
+     if(result?.ok!==true||!Number.isInteger(result.changed)||result.epoch!==epoch)throw Error("Bulk result could not be verified. Retry the same batch safely or synchronize to inspect.");
+     if(engine!==initialEngine)return;
+     closeModal();await syncNow();say("Bulk edit confirmed: "+result.changed+" of "+result.selected+" tasks updated.");render();
+    }catch(e){if(engine===initialEngine){msg.textContent=e.status===409?"Batch refused: "+e.message+" No partial changes. Sync and reopen for updated revisions.":e.message+" If the response was lost, retry the same batch safely.";confirmButton.disabled=false;back.disabled=false;}}
+   },"primary"),back=btn("Back to selection",()=>openModal("Bulk edit tasks",content,"bulk-editor"));
+   const reviewBody=make("div",{},text("Confirm "+op.items.length+" selected task revisions. All edits succeed together or none do. Reviewed/completed work and prerequisites of reviewed work are protected."),reviewRows,msg,make("div",{class:"row"},back,confirmButton));
+   openModal("Review bulk task changes",reviewBody,"bulk-review");
+  }catch(e){report(e.message);}
+ }
+ content.append(text("Select unfinished tasks visible in the current season, workspace, project and search. Review changes before applying; the Hub requires a connection. Completed, submitted, idea and locally pending/conflicted tasks are excluded."),make("div",{class:"row"},selectAll,clear),count,selection,form,error,make("div",{class:"row"},btn("Cancel",closeModal),btn("Review selected changes",review,"primary")));
+ refresh();openModal("Bulk edit tasks",content,"bulk-editor");
 }
 
 const workspacePalette=["#79c6ff","#f2b36c","#89e0a3","#e4a7ff","#6ee4dc","#f7e477","#ff9fbe","#b9b4ff","#a5d5a4","#f1c1a8","#8bdfef","#c7d2e8"];
@@ -446,8 +521,97 @@ function locateTask(r,destination){
  renderKey="";render();
 }
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&flowFull&&!$("modal").open){flowFull=false;render();$("content").querySelector(".flow-full-toggle")?.focus({preventScroll:true});}});
+// Attachment metadata and bytes never enter the synchronization cache.
+// Every file operation uses the same authenticated, explicitly configured Hub.
+function taskAttachments(r){
+ const current=engine,ctx="attachments:"+r.id,query=new URLSearchParams({recordId:r.id,epoch:current.state.epoch,rev:String(r.rev)}),body=make("div",{},text("On-demand local Hub files. PDF drawings, JPEG/PNG photos and TXT documents. Files are never automatically downloaded or queued offline."));
+ const status=make("p",{role:"status","aria-live":"polite"},"Checking Hub…"),list=make("div"),picker=make("input",{type:"file",accept:".pdf,.jpg,.jpeg,.png,.txt","aria-label":"Choose attachment file",disabled:true});
+ const upload=btn("Upload selected file",()=>uploadFile(),"primary",true),back=btn("Back to task",()=>detail(r.id));
+ let acting=false,data=null;
+ const alive=()=>body.isConnected&&engine===current&&modalContext===ctx&&!authInvalid&&!previewWorkspace&&scopedRecord(r)&&current.state.epoch===query.get("epoch")&&!!current.state.token;
+ function ensure(){if(!alive())throw Error("Task view changed; reopen and sync before transferring files.");}
+ const path=(suffix="",params={})=>"/api/task-attachments"+suffix+"?"+new URLSearchParams([...query,...Object.entries(params)]).toString();
+ const online=()=>alive()&&hubConfirmed&&navigator.onLine!==false;
+ const limit=100*1024*1024;
+ async function binary(p,method="GET",content){
+  ensure();if(!online())throw Error("Connect and synchronize with the Hub to transfer files.");
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),90000);
+  try{
+   const res=await fetch(current.state.hub+p,{method,headers:{Authorization:"Bearer "+current.state.token,...(content?{"Content-Type":"application/octet-stream"}:{})},body:content,cache:"no-store",redirect:"error",signal:controller.signal});
+   if(!res.ok){const info=await res.json().catch(()=>null);throw Error(info?.error||"Hub file transfer rejected.");}
+   return {res,controller,finish:()=>clearTimeout(timer)};
+  }catch(e){clearTimeout(timer);throw e;}
+ }
+ function renderFiles(){
+  if(!alive())return;list.replaceChildren();
+  for(const file of (data?.files||[])){
+   list.append(make("div",{class:"panel"},make("strong",{},file.name),text((file.size/1024/1024).toFixed(2)+" MiB · "+file.uploader+" · "+file.stamp.slice(0,10)),
+    btn("Download "+file.name,()=>getFile(file),"",acting||!online()),
+    file.canRemove?btn("Remove "+file.name,()=>removeFile(file),"danger",acting||!online()):null));
+  }
+  if(!data?.files?.length)list.append(text("No uploaded files."));
+  picker.disabled=acting||!online()||!data?.canUpload;upload.disabled=picker.disabled||!picker.files?.length;
+ }
+ async function load(){
+  if(!online()){status.textContent="Offline or unverified. Sync before opening attachments.";return;}
+  try{data=await request(path());if(!alive())return;status.textContent="Hub files · limit "+(data.maxFileBytes/1024/1024)+" MiB each."+(data.available===false?" · Storage unavailable; ask Admin to inspect the Hub.":data.canUpload?"":" · Upload unavailable for this task.");renderFiles();}
+  catch(e){if(alive())status.textContent=e.message;}
+ }
+ picker.addEventListener("change",()=>{upload.disabled=picker.disabled||!picker.files?.length;});
+ async function refreshTask(){
+  while(busy&&alive())await new Promise(resolve=>setTimeout(resolve,100));
+  await syncNow();if(engine===current&&modalContext===ctx&&!authInvalid)detail(r.id);
+ }
+ async function uploadFile(){
+  if(acting)return;const file=picker.files?.[0];
+  if(!file||file.size<1||file.size>data?.maxFileBytes){status.textContent="Select a file within the Hub's size limit.";return;}
+  acting=true;renderFiles();status.textContent="Uploading…";
+  let transfer;
+  try{
+   transfer=await binary(path("",{name:file.name,size:String(file.size)}),"POST",file);
+   await transfer.res.json();ensure();status.textContent="Upload saved.";await refreshTask();
+  }catch(e){if(alive())status.textContent=e.message+" Reopen the task and sync before retrying if the connection was interrupted.";}
+  finally{transfer?.finish();acting=false;if(alive())renderFiles();}
+ }
+ async function removeFile(file){
+  if(acting||!confirm("Remove "+file.name+" from this task? This deletes its attached copy from the Hub."))return;
+  acting=true;renderFiles();
+  try{ensure();if(!online())throw Error("Connect and synchronize first.");await request(path("/remove",{id:file.id}),"POST");ensure();await refreshTask();}
+  catch(e){if(alive())status.textContent=e.message;}finally{acting=false;if(alive())renderFiles();}
+ }
+ function nativePicker(name,size){
+  return new Promise((resolve,reject)=>{
+   const ready=()=>{cleanup();resolve(true);},cancel=()=>{cleanup();resolve(false);};
+   const cleanup=()=>{window.removeEventListener("jiggaplan-binary-ready",ready);window.removeEventListener("jiggaplan-binary-cancel",cancel);};
+   window.addEventListener("jiggaplan-binary-ready",ready,{once:true});window.addEventListener("jiggaplan-binary-cancel",cancel,{once:true});
+   try{if(!window.JiggaPlanNative?.beginBinarySave?.(name,size)){cleanup();reject(Error("Native save picker unavailable; use the browser Hub to download."));}}
+   catch(e){cleanup();reject(e);}
+  });
+ }
+ async function getFile(file){
+  if(acting)return;acting=true;renderFiles();status.textContent="Preparing download…";let transfer,prepared=false,reader;
+  try{
+   ensure();if(!Number.isSafeInteger(file.size)||file.size<1||file.size>limit)throw Error("Unexpected file size.");
+   if(native){prepared=await nativePicker(file.name,file.size);if(!prepared){status.textContent="Save cancelled.";return;}}
+   transfer=await binary(path("/download",{id:file.id}));ensure();
+   const declared=Number(transfer.res.headers.get("Content-Length"));if(declared!==file.size)throw Error("Unexpected download size.");
+   if(!transfer.res.body?.getReader)throw Error("This client cannot safely stream attachments.");
+   reader=transfer.res.body.getReader();let total=0;const chunks=[];
+   for(;;){const {value,done}=await reader.read();if(done)break;ensure();total+=value.byteLength;if(total>file.size)throw Error("Download exceeds file size.");
+    if(native){for(let offset=0;offset<value.length;offset+=32768){const piece=value.subarray(offset,offset+32768),encoded=btoa(String.fromCharCode(...piece));if(!window.JiggaPlanNative.saveBinaryChunk(encoded))throw Error("Native file save failed.");}}
+    else chunks.push(value);
+   }
+   if(total!==file.size)throw Error("Incomplete download.");
+   if(native){if(!window.JiggaPlanNative.finishBinarySave())throw Error("Native file save failed.");prepared=false;}
+   else {const url=URL.createObjectURL(new Blob(chunks,{type:"application/octet-stream"})),a=make("a",{href:url,download:file.name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+   status.textContent="Download saved.";
+  }catch(e){if(alive())status.textContent=e.message;}
+  finally{if(prepared)window.JiggaPlanNative?.abortBinarySave?.();try{await reader?.cancel();}catch{}transfer?.finish();acting=false;if(alive())renderFiles();}
+ }
+ body.append(status,list,field("Choose file",picker),upload,back);openModal("Task attachments",body,ctx);load();
+}
 function evidencePanel(r){
- const refs=r.evidenceRefs||[],panel=box("Evidence references",text("Reference metadata only · verify the actual drawing, document or photo before approval. Files are never uploaded or fetched."));
+ const refs=r.evidenceRefs||[],panel=box("Evidence references",text("Text references remain separate from uploaded task attachments. Verify evidence before approval."));
  if(!hubConfirmed)panel.append(make("p",{class:"small"},"Offline or unverified · referenced files may not be available."));
  if(r.evidence)panel.append(text("Existing evidence: "+r.evidence));
  for(const e of refs){
@@ -496,6 +660,7 @@ function detail(id){
  }
  if(dueWarning(r).label)body.append(chip(dueWarning(r).label,dueWarning(r).kind));
 
+ if(r.kind==="task"&&scopedRecord(r)&&!previewWorkspace&&ownershipInfo()?.attachments===1)body.append(box("Files",text("Upload or download explicit task attachments while connected; files stay on the Hub."),btn("Task attachments",()=>taskAttachments(r),"",!hubConfirmed||!!q||!!cf.length)));
  if(WORK.includes(r.kind)){body.append(dependencyPanel(r));if(scopedRecord(r)&&(ownershipInfo()?.readinessTools===1||r.evidenceRefs?.length))body.append(evidencePanel(r));}
  if(r.traceIds.length)advanced.append(make("h3",{},"Related evidence / traceability"),...r.traceIds.map(k=>btn(title(k),()=>detail(k))));
  const inverse=records().filter(x=>x.traceIds?.includes(r.id));if(inverse.length)advanced.append(make("h3",{},"Linked from"),...inverse.map(x=>btn(x.title,()=>detail(x.id))));
@@ -531,7 +696,8 @@ function reasonPrompt(name,callback){
 function editor(existing,kind){
  if(previewWorkspace){say("Read-only student preview. Return to Admin or sign in to a group account.");return;}
  if(!existing&&kind==="task"&&ownershipInfo()?.accountFlow!==1||account.role==="mentor"&&["season","workspace","project"].includes(kind)&&ownershipInfo()?.accountFlow!==1){say("Upgrade Hub to Beta 11.1 and sync first.");return;}
- const r=existing||{kind,seasonId:filters.season||active("season")[0]?.id||"",workspaceId:filters.workspace||(account.role==="lead"&&accountWorkspaceIds(account).length===1?accountWorkspaceIds(account)[0]:""),projectId:filters.project,priority:"Should",phase:"before",checklist:[],links:[],traceIds:[]};
+ const eligibleSeasons=scopedSeasons();
+ const r=existing||{kind,seasonId:filters.season||eligibleSeasons[0]?.id||"",workspaceId:filters.workspace||(account.role==="lead"&&accountWorkspaceIds(account).length===1?accountWorkspaceIds(account)[0]:""),projectId:filters.project,priority:"Should",phase:"before",checklist:[],links:[],traceIds:[]};
  const form=make("form",{class:"form-grid"}),fields={},advanced=make("details",{class:"full panel"},make("summary",{},"Advanced options")),advForm=make("div",{class:"form-grid"});
  advanced.append(advForm);
  const advancedKeys=new Set(["durationDays","milestone","resourceName","resourceReady","isIdea","revisionLabel","details","blocker","evidence","phase"]);
@@ -539,8 +705,8 @@ function editor(existing,kind){
  const inp=(v,max=160)=>make("input",{value:v||"",maxlength:max});
  const area=(v,max=4096)=>make("textarea",{maxlength:max},v||"");
  add("title","Task name",inp(r.title),true);
- let season=choose([["","Choose season"],...active("season").map(x=>[x.id,x.title])],r.seasonId||"");let ws=choose([],r.workspaceId||""),project=choose([],r.projectId||""),recipient=choose([],r.recipientId||"");
- if(kind!=="season"&&(kind!=="task"||active("season").length!==1))add("seasonId","Season",season);
+ let season=choose([["","Choose season"],...eligibleSeasons.map(x=>[x.id,x.title])],r.seasonId||"");let ws=choose([],r.workspaceId||""),project=choose([],r.projectId||""),recipient=choose([],r.recipientId||"");
+ if(kind!=="season"&&(kind!=="task"||eligibleSeasons.length!==1))add("seasonId","Season",season);
  if(!["season","workspace"].includes(kind))add("workspaceId","Workspace",ws);
  if(WORK.includes(kind))add("projectId","Project (optional)",project);
  if(kind==="handoff")add("recipientId","Receiving workspace",recipient);
@@ -620,7 +786,7 @@ function customViewEditor(existing,onSaved){
 function accountEditor(existing,onSaved){
  if(ownershipInfo()?.accountFlow!==1){say("Upgrade the Hub to Beta 11.1 and sync before account setup.");return;}
  const user=make("input",{value:existing?.username||"",placeholder:"mechanical-student",autocomplete:"off",disabled:!!existing,"aria-label":"Fictional alias"});
- const password=make("input",{type:"password",placeholder:"12 or more unique characters",autocomplete:"new-password","aria-label":"Password"});
+ const password=make("input",{type:"password",autocomplete:"new-password","aria-label":"Password",maxlength:128});
  const type=choose([["admin","Admin"],["coach","Coach"],["student","Student"]],existing?existing.role==="admin"?"admin":existing.role==="mentor"?"coach":"student":"student",{"aria-label":"Account type"});
  const assignment=choose([["","Choose workspaces directly"],...customViews.map(v=>["view:"+v.id,v.name])],existing?.viewId?"view:"+existing.viewId:"",{"aria-label":"View preset"});
  const workspaces=make("div",{class:"link-picker account-workspaces"}),initial=new Set(existing?accountWorkspaceIds(existing):[]);
@@ -630,22 +796,33 @@ function accountEditor(existing,onSaved){
  assignment.addEventListener("change",selectPreset);
  workspaces.addEventListener("change",()=>{const v=viewOf(assignment.value),ids=chosen();if(v&&(ids.length!==v.workspaceIds.length||ids.some(w=>!v.workspaceIds.includes(w))))assignment.value="";});
  const viewField=make("div",{class:"full"},field("Optional view preset",assignment),make("h3",{},"Assigned workspaces"),make("p",{class:"small"},"Choose one or more active workspaces. Group accounts are shared by a workspace; audit identifies the group alias, not individual students."),workspaces);
- const roleHelp=text("");function show(){viewField.hidden=type.value!=="student";roleHelp.textContent=type.value==="admin"?"Admin: accounts, permissions, backups, system settings and all planning.":type.value==="coach"?"Coach: manage season, workspaces, projects and all work; review and approve. No account or system administration.":"Student: manage tasks only in checked workspaces. No system settings or formal approval.";}
+ const roleHelp=text(""),passwordHelp=make("p",{class:"small"}),passwordSlot=make("div",{},field("Password",password));
+ const promotion=()=>!!existing&&existing.role!=="admin"&&type.value==="admin";
+ const passwordMin=()=>type.value==="admin"||ownershipInfo()?.rolePasswordPolicy!==1?12:8;
+ function show(){
+  viewField.hidden=type.value!=="student";roleHelp.textContent=type.value==="admin"?"Admin: accounts, permissions, backups, system settings and all planning.":type.value==="coach"?"Coach: manage season, workspaces, projects and all work; review and approve. No account or system administration.":"Student: manage tasks only in checked workspaces. No system settings or formal approval.";
+  const required=!existing||promotion();passwordSlot.hidden=!required;password.disabled=!required;
+  if(!required){password.value="";password.type="password";}
+  const min=passwordMin();password.minLength=min;password.placeholder=min+" or more unique characters";
+  passwordHelp.textContent=(promotion()?"Promotion requires a new Admin password and revokes this account's current sessions. ":"")+"Use "+min+"–128 characters, a different password per account. Record it securely before saving.";
+ }
  type.addEventListener("change",show);show();
  const templates=[{key:"coach",name:"Coach",alias:"shop-coach",type:"coach",ids:[]},{key:"admin",name:"Admin",alias:"admin",type:"admin",ids:[]},...active("workspace").map(w=>({key:w.id,name:w.title+" Student",alias:w.title.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,31)+"-student",type:"student",ids:[w.id]}))];
  for(const [key,name,canonical]of [["technical","Technical Lead",["ws-strategy","ws-cad","ws-mechanical","ws-electrical","ws-programming"]],["business","Business Lead",["ws-business","ws-fundraising","ws-marketing"]]]){const ids=canonical.filter(id=>active("workspace").some(w=>w.id===id));if(ids.length)templates.push({key:"group:"+key,name,alias:key+"-lead",type:"student",ids});}
  const template=choose([["","Custom account"],...templates.map(t=>[t.key,t.name+(previewAccounts.some(a=>a.username===t.alias)?" · alias already exists":"")])],"",{"aria-label":"Standard account template"});
  template.addEventListener("change",()=>{const t=templates.find(x=>x.key===template.value);if(!t)return;user.value=t.alias;type.value=t.type;assignment.value="";for(const c of workspaces.querySelectorAll("input"))c.checked=t.ids.includes(c.value);password.value="";password.type="password";show();});
  const generate=btn("Generate unique password",()=>{const bytes=crypto.getRandomValues(new Uint8Array(18));password.value=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");password.type="text";password.focus();password.select();});
- const body=make("div",{class:"form-grid"},existing?null:make("div",{class:"full"},field("Standard account template",template),text("Template preselects the alias, role and workspace checkboxes. Change the alias if it is already taken. No account is created until you save.")),field("Fictional alias",user),existing?null:make("div",{},field("Password",password),generate,make("p",{class:"small"},"Use a different password per account. Record it securely before saving.")),field("Account type",type),viewField,make("div",{class:"full small"},roleHelp),
- make("div",{class:"full"},btn(existing?"Save account":"Create local account",async()=>{try{const role=type.value,preset=viewOf(assignment.value),ids=chosen();if(role==="student"&&!ids.length)throw Error("Choose at least one workspace");await request(existing?"/api/accounts/edit":"/api/accounts","POST",{username:user.value.trim().toLowerCase(),password:password.value,role,viewId:role==="student"&&preset?preset.id:"",workspaceIds:role==="student"?ids:[]});password.value="";closeModal();say("Account saved on Hub. Sign into its assigned group tablet.");await onSaved();render();}catch(e){say(e.message);}},"primary"),btn("Cancel",closeModal)));
+ passwordSlot.append(generate,passwordHelp);
+ const body=make("div",{class:"form-grid"},existing?null:make("div",{class:"full"},field("Standard account template",template),text("Template preselects the alias, role and workspace checkboxes. Change the alias if it is already taken. No account is created until you save.")),field("Fictional alias",user),passwordSlot,field("Account type",type),viewField,make("div",{class:"full small"},roleHelp),
+ make("div",{class:"full"},btn(existing?"Save account":"Create local account",async()=>{try{const role=type.value,preset=viewOf(assignment.value),ids=chosen(),requiresPassword=!existing||promotion(),min=passwordMin();if(role==="student"&&!ids.length)throw Error("Choose at least one workspace");if(promotion()&&ownershipInfo()?.rolePasswordPolicy!==1)throw Error("Upgrade the Hub before promoting an account to Admin.");if(requiresPassword&&(password.value.length<min||password.value.length>128))throw Error("Use a password of "+min+"–128 characters");await request(existing?"/api/accounts/edit":"/api/accounts","POST",{username:user.value.trim().toLowerCase(),...(requiresPassword?{password:password.value}:{}),role,viewId:role==="student"&&preset?preset.id:"",workspaceIds:role==="student"?ids:[]});password.value="";closeModal();say("Account saved on Hub. Sign into its assigned group tablet.");await onSaved();render();}catch(e){say(e.message);}},"primary"),btn("Cancel",closeModal)));
  openModal(existing?"Edit account":"New account",body);
 }
 
 function passwordReset(a,onSaved){
- const password=make("input",{type:"password",autocomplete:"new-password","aria-label":"Replacement password",minlength:12});
+ const min=a.role==="admin"||ownershipInfo()?.rolePasswordPolicy!==1?12:8;
+ const password=make("input",{type:"password",autocomplete:"new-password","aria-label":"Replacement password",minlength:min,maxlength:128,placeholder:min+" or more unique characters"});
  const generate=btn("Generate unique password",()=>{password.value=Array.from(crypto.getRandomValues(new Uint8Array(18)),b=>b.toString(16).padStart(2,"0")).join("");password.type="text";password.select();});
- const body=make("div",{},text("Reset "+a.username+" to a unique password. All of this account’s sessions will be revoked. Saved work remains; sign in again to review queued edits."),field("Replacement password",password),generate,btn("Reset password",async()=>{try{if(password.value.length<12)throw Error("Use at least 12 characters");await request("/api/accounts/password","POST",{username:a.username,password:password.value});password.value="";closeModal();say("Password reset. Existing sessions revoked.");await onSaved();}catch(e){say(e.message);}},"danger"),btn("Cancel",closeModal));
+ const body=make("div",{},text("Reset "+a.username+" to a unique password of "+min+"–128 characters. All of this account’s sessions will be revoked. Saved work remains; sign in again to review queued edits."),field("Replacement password",password),generate,btn("Reset password",async()=>{try{if(password.value.length<min||password.value.length>128)throw Error("Use a password of "+min+"–128 characters");await request("/api/accounts/password","POST",{username:a.username,password:password.value});password.value="";closeModal();say("Password reset. Existing sessions revoked.");await onSaved();}catch(e){say(e.message);}},"danger"),btn("Cancel",closeModal));
  openModal("Reset local password",body);
 }
 function attachmentStoragePanel(){
@@ -671,15 +848,64 @@ function attachmentStoragePanel(){
  }
  form.addEventListener("submit",e=>{e.preventDefault();load({maxFileMiB:Number(file.value),totalMiB:Number(total.value)});});
  form.append(field("Maximum file size (MiB)",file),field("Total attachment quota (MiB)",total),save,refresh);
- const panel=box("Attachment storage",text("Evidence is reference-only in this beta. File upload/download remains disabled. Limits are stored on the Hub before enabling file uploads; no files are automatically downloaded or synchronized to tablets."),usage,policy,form,error);
+ const panel=box("Attachment storage",text("Actual usage and file limits are stored on the Hub. Task attachments are available on demand; binaries are never automatically synchronized to tablets."),usage,policy,form,error);
  load();return panel;
+}
+function seasonTemplatePanel(){
+ const panel=box("Season templates",text("Reuse planning structure for a new season. Existing seasons, accounts, tasks and history stay unchanged. New workspaces get fresh IDs; an Admin must explicitly assign student workspace access."));
+ if(ownershipInfo()?.seasonTemplates!==1){panel.append(text("Upgrade the Hub to Beta 14 to use season templates."));return panel;}
+ const seasons=active("season"),season=choose([["","Choose a season"],...seasons.map(r=>[r.id,r.title])],seasons.length===1?seasons[0].id:filters.season,{"aria-label":"Source season"});
+ const type=choose([["kickoff","Kickoff"],["competition","Competition"]],"kickoff",{"aria-label":"Source anchor type"}),oldDate=make("input",{type:"date","aria-label":"Source anchor date",required:true});
+ const exportStatus=make("p",{class:"small",role:"status"}),exportButton=btn("Export season template",async()=>{
+  exportButton.disabled=true;exportStatus.textContent="";
+  try{
+   if(!season.value||!oldDate.value)throw Error("Choose the source season and its anchor date.");
+   if(engine.state.queue.length||engine.state.conflicts.length)throw Error("Sync or resolve this device's pending edits first.");
+   const template=await request("/api/templates/export","POST",{seasonId:season.value,anchorType:type.value,anchorDate:oldDate.value});
+   download("JiggaPlan-season-template.json",template);exportStatus.textContent="Template prepared. Review planning text before sharing; no account assignments, approvals, evidence or files are included.";
+  }catch(e){exportStatus.textContent=e.message;}
+  finally{exportButton.disabled=false;}
+ },"primary");
+ const file=make("input",{type:"file",accept:".json,application/json","aria-label":"Season template file"}),titleInput=make("input",{type:"text",maxlength:160,placeholder:"New season title","aria-label":"New season title"}),date=make("input",{type:"date","aria-label":"New anchor date"});
+ const previewView=make("div"),status=make("p",{class:"small",role:"status"});let prepared=null,working=false,generation=0;
+ const previewButton=btn("Preview new season",async()=>{
+  if(working)return;working=true;previewButton.disabled=true;previewView.replaceChildren();status.textContent="";prepared=null;const snapshot=++generation;
+  try{
+   const selected=file.files?.[0],title=titleInput.value.trim(),anchorDate=date.value;
+   if(!selected||!title||!anchorDate)throw Error("Choose a template, a new season title and a new anchor date.");
+   if(selected.size>5*1024*1024)throw Error("Template exceeds 5 MiB.");
+   if(engine.state.queue.length||engine.state.conflicts.length)throw Error("Sync or resolve this device's pending edits first.");
+   const template=JSON.parse(await selected.text()),payload={template,title,anchorDate};
+   const preview=await request("/api/templates/preview","POST",payload);
+   if(snapshot!==generation)return;
+   prepared={payload,token:preview.previewToken};
+   const confirmBox=make("input",{type:"checkbox","aria-label":"Confirm creation of a new season"}),createButton=btn("Create new season",async()=>{
+    if(working||!confirmBox.checked||!prepared)return;
+    const selected=prepared;working=true;createButton.disabled=true;previewButton.disabled=true;status.textContent="";
+    file.disabled=titleInput.disabled=date.disabled=confirmBox.disabled=true;
+    try{
+     const result=await request("/api/templates/create","POST",{...selected.payload,previewToken:selected.token,confirm:"CREATE NEW SEASON"});
+     prepared=null;previewView.replaceChildren();view="task";filters={season:result.seasonId,workspace:"",project:""};taskSearch="";renderKey="";
+     await syncNow();render();say("Created "+result.title+" on the Hub. Other seasons are unchanged; assign new student workspace access in Settings.");
+    }catch(e){status.textContent=e.message+" You can retry the same confirmed preview safely.";}
+    finally{working=false;file.disabled=titleInput.disabled=date.disabled=confirmBox.disabled=false;previewButton.disabled=false;createButton.disabled=!prepared||!confirmBox.checked;}
+   },"primary",true);
+   confirmBox.addEventListener("change",()=>{createButton.disabled=working||!confirmBox.checked;});
+   previewView.append(make("div",{class:"panel"},make("h3",{},preview.title),text(preview.workspaces+" workspaces · "+preview.projects+" projects · "+preview.tasks+" tasks · "+preview.other+" other planning records"),text((preview.anchorType==="kickoff"?"Kickoff":"Competition")+" anchor: "+preview.sourceAnchor+" → "+preview.newAnchor+" ("+(preview.dayShift>=0?"+":"")+preview.dayShift+" days)"),text(preview.firstDate?"New date range: "+preview.firstDate+" to "+preview.lastDate:"No scheduled dates in template."),text("New tasks start as draft with unchecked checklists and no owners. Existing student workspace access is unchanged ("+preview.leadAccounts+" active student accounts may need new scope)."),field("I confirm this adds a separate new season without replacing any existing data.",confirmBox),createButton));
+  }catch(e){if(snapshot===generation)status.textContent=e.message;}
+  finally{working=false;previewButton.disabled=false;}
+ },"primary");
+ function invalidate(){generation++;prepared=null;previewView.replaceChildren();status.textContent="";}
+ file.addEventListener("change",invalidate);titleInput.addEventListener("input",invalidate);date.addEventListener("input",invalidate);
+ panel.append(make("h3",{},"Export reusable template"),text("Choose the old kickoff or competition date. Planned start and due dates become relative day offsets. Templates contain planning text; review it before sharing outside your team."),field("Source season",season),field("Anchor type",type),field("Original anchor date",oldDate),exportButton,exportStatus,make("h3",{},"Create a new season from template"),field("Template file",file),field("New season title",titleInput),field("New date for the same anchor",date),previewButton,previewView,status);
+ return panel;
 }
 function adminPage(){
  const wrap=make("div",{},make("h2",{},account.role==="mentor"?"Coach planning":"Settings"));
  const legacy=make("details",{class:"panel"},make("summary",{},"Advanced / older records"),text("Previously created requirements, decisions, handoffs, gates, evidence and meetings remain available here. Linked prerequisites are also accessible from task detail."));
  for(const kind of WORK.filter(k=>k!=="task")){const list=visible(kind).filter(matchesSearch);if(list.length)legacy.append(box(kindLabel[kind],...list.map(recordCard)));}
  const planning=()=>box("Configure season, subteams and projects",...["season","workspace","project"].map(kind=>make("section",{},make("div",{class:"row"},make("h3",{},kindLabel[kind]),btn("+ Add "+kindLabel[kind],()=>editor(null,kind),"primary",!engine.state.epoch||!!previewWorkspace)),...active(kind).map(recordCard))));
- if(account.role!=="admin"){if(ownershipInfo()?.accountFlow===1)wrap.append(planning());else wrap.append(text("Upgrade Hub to Beta 11.1 for Coach planning access."));wrap.append(legacy);return wrap;}
+ if(account.role!=="admin"){if(ownershipInfo()?.accountFlow===1)wrap.append(planning(),seasonTemplatePanel());else wrap.append(text("Upgrade Hub to Beta 11.1 for Coach planning access."));wrap.append(legacy);return wrap;}
  const reset=make("section",{class:"panel"},make("h3",{},"Replace demo with Beta 3 sample"),text("Only for fictional test data. This permanently replaces all existing tasks and task history. Existing accounts and assigned workspaces are retained when possible. Back up first and resolve queued edits on every device."));
  let backup=null;const phrase=make("input",{placeholder:"Type RESET SAMPLE DATA","aria-label":"Reset confirmation",disabled:true});const saved=make("input",{type:"checkbox",disabled:true});const go=btn("Reset to Beta 3 sample data",async()=>{try{if(!backup||!saved.checked||phrase.value!=="RESET SAMPLE DATA")throw Error("Save backup, check confirmation and type RESET SAMPLE DATA");if(engine.state.queue.length||engine.state.conflicts.length)throw Error("Resolve this device queue and conflicts first");await request("/api/reset-sample","POST",{confirm:phrase.value,epoch:backup.epoch,cursor:backup.cursor});view="task";filters={season:"",workspace:"",project:""};say("Beta 3 sample data loaded");await syncNow();}catch(e){say(e.message);}},"danger",true);
  function enable(){go.disabled=!backup||!saved.checked||phrase.value!=="RESET SAMPLE DATA";}
@@ -687,7 +913,7 @@ function adminPage(){
  reset.append(btn("Export current data before reset",async()=>{try{if(engine.state.queue.length||engine.state.conflicts.length)throw Error("Resolve this device queue and conflicts first");backup=await request("/api/export");download("JiggaPlan-before-Beta3-reset.json",backup);saved.disabled=false;phrase.disabled=false;enable();}catch(e){say(e.message);}},"primary"),field("I saved the backup and want to replace the fictional demo",saved),field("Confirmation",phrase),go);
  wrap.append(reset);
 
- wrap.append(planning());
+ wrap.append(planning(),seasonTemplatePanel());
  const viewsList=make("div"),accounts=make("div");
  function showViews(){
   viewsList.replaceChildren(...customViews.map(v=>make("div",{class:"row panel"},make("div",{},make("strong",{},v.name),make("p",{class:"small"},v.workspaceIds.map(title).join(" · "))),btn("Edit view",()=>customViewEditor(v,()=>{showViews();accountsLoad();})),btn("Delete view",async()=>{if(!confirm("Delete this unused view?"))return;try{await request("/api/views/delete","POST",{id:v.id});await loadViews();showViews();accountsLoad();}catch(e){say(e.message);}},"danger"))));

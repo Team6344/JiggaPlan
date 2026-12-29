@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 import { DatabaseSync } from "node:sqlite";
-import { randomBytes,randomUUID,scryptSync,timingSafeEqual,createHash } from "node:crypto";
+import { randomBytes,randomUUID,scryptSync,timingSafeEqual,createHash,createHmac } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { KINDS,WORK,STATES,PRIORITIES,canApprove,canEdit,validApproval,readiness,startReasons,needsReview } from "../web/model.js";
 import { fictionalSample } from "./sample.js";
 import {reconcileAlerts,acknowledgeAlerts} from "../web/alerts.js";
+import {exportSeasonTemplate,stageSeasonTemplate,materializeSeasonTemplate} from "./season-template.js";
 function hubDay(){
  const parts=new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit",day:"2-digit",...(process.env.JIGGAPLAN_TIME_ZONE?{timeZone:process.env.JIGGAPLAN_TIME_ZONE}:{})}).formatToParts(new Date());
  return ["year","month","day"].map(t=>parts.find(p=>p.type===t).value).join("-");
@@ -20,7 +21,13 @@ const now=()=>new Date().toISOString();
 const str=(value,max=4096)=>{if(typeof value!=="string"||value.length>max)fail("Invalid text field");return value.trim();};
 const id=(v,optional=false)=>{if(optional&&v==="")return "";if(typeof v!=="string"||!idPattern.test(v))fail("Invalid record identifier");return v;};
 function listIds(v){if(!Array.isArray(v)||v.length>100)fail("Invalid linked records");const a=v.map(x=>id(x));if(new Set(a).size!==a.length)fail("Duplicate linked record");return a;}
-function passwordHash(password,salt=randomBytes(16).toString("hex")){if(typeof password!=="string"||password.length<12||password.length>128)fail("Use a password of 12–128 characters");return salt+":"+scryptSync(password,salt,32).toString("hex");}
+// Keep bootstrap/recovery Admin-strength policy; only new Coach/Student
+// credentials use the relaxed minimum. Hash format is unchanged.
+function passwordHash(password,{role="admin",salt=randomBytes(16).toString("hex")}={}){
+ const minimum=role==="admin"?12:8;
+ if(typeof password!=="string"||password.length<minimum||password.length>128)fail("Use a password of "+minimum+"–128 characters");
+ return salt+":"+scryptSync(password,salt,32).toString("hex");
+}
 function verifyPassword(password,stored){try{if(typeof password!=="string"||password.length>128)return false;const [salt,hash]=stored.split(":");return timingSafeEqual(scryptSync(password,salt,32),Buffer.from(hash,"hex"));}catch{return false;}}
 const defaults={title:"",seasonId:"",workspaceId:"",projectId:"",details:"",due:"",priority:"Should",acceptance:"",checklist:[],links:[],traceIds:[],blocker:"",revisionLabel:"",phase:"before",recipientId:"",evidence:"",requiresReview:false,isIdea:false,startDate:"",durationDays:1,milestone:false,resourceName:"",resourceReady:true};
 function normalizeOwner(value,workspaceId){
@@ -101,7 +108,7 @@ export class Store{
   if(!this.epoch())fail("Database requires recovery",500);
   this.initializeViews();
   this.alertsReady=true;
-  this.tx(()=>{}); // establish each existing account baseline on upgrade/startup
+  this.tx(()=>{if(!this.db.prepare("SELECT value FROM meta WHERE key='season-template-key-v1'").get())this.setMeta("season-template-key-v1",randomBytes(32).toString("hex"));}); // establish account baselines and preview key
  }
  seedSample(samples,actor){
   const rows=samples.map(sample=>({...normalizeFields(sample),rev:1,status:["in-progress","approved","submitted"].includes(sample.seedStatus)?sample.seedStatus:"draft",approvalBasis:{},updated:now()}));
@@ -236,7 +243,7 @@ export class Store{
   const allowed=new Set(workspaces.map(r=>r.id)),accounts=this.db.prepare("SELECT username FROM accounts WHERE active=1 ORDER BY username").all().map(r=>this.account(r.username));
   const eligibleByWorkspace=Object.fromEntries(workspaces.map(w=>[w.id,accounts.filter(a=>a.role==="lead"?a.workspaceIds.includes(w.id):fresh.role!=="lead").map(a=>a.username)]));
   const invalidOwnerIds=all.filter(r=>r.kind==="task"&&allowed.has(r.workspaceId)&&r.owner&&(r.owner.type==="review"||r.owner.workspaceId!==r.workspaceId||r.owner.type==="account"&&!this.ownerEligible(r.owner.username,r.workspaceId))).map(r=>r.id);
-  return{version:1,accountFlow:1,defaultTeamOwnership:true,readinessTools:1,hubAlerts:1,eligibleByWorkspace,invalidOwnerIds};
+  return{version:1,accountFlow:1,defaultTeamOwnership:true,readinessTools:1,hubAlerts:1,bulkTasks:1,seasonTemplates:1,rolePasswordPolicy:1,eligibleByWorkspace,invalidOwnerIds};
  }
  listAccounts(actor){const current=this.account(actor.username);if(current?.role!=="admin"||!current.active)fail("Admin only",403);return this.db.prepare("SELECT username FROM accounts ORDER BY username").all().map(x=>this.account(x.username));}
  accountAssignment(data){
@@ -274,7 +281,7 @@ export class Store{
   const {username}=data;if(typeof username!=="string"||!userPattern.test(username))fail("Use a fictional account alias");
   const {role,workspaceId,viewId,direct}=this.accountAssignment(data);
   if(this.account(username))fail("That account already exists",409);
-  const hashed=passwordHash(data.password);
+  const hashed=passwordHash(data.password,{role});
   return this.tx(()=>{this.db.prepare("INSERT INTO accounts VALUES(?,?,?,?,1)").run(username,role,workspaceId,hashed);if(viewId)this.db.prepare("INSERT INTO account_views VALUES(?,?)").run(username,viewId);if(direct.length)this.db.prepare("INSERT INTO account_scopes VALUES(?,?)").run(username,JSON.stringify(direct));const created=this.account(username);this.configAudit(actor.username,"account-create",username,this.scopeSummary(created),[username]);return created;});
  }
  editAccount(actor,data){
@@ -284,16 +291,27 @@ export class Store{
   if(username===actor.username&&role!=="admin")fail("You cannot remove your own admin permission",403);
   return this.tx(()=>{
    const old=this.account(username);
+   const promotion=role==="admin"&&old.role!=="admin";
+   // A scrypt digest does not carry password length. Do not promote even a
+   // legacy account based on an unverifiable existing credential. Reset to a
+   // fresh Admin-strength password atomically with the explicit role change.
+   if(promotion){
+    if(!old.active)fail("Cannot promote a disabled account",409);
+    if(typeof data.password!=="string"||!data.password)fail("Promotion to Admin requires a new password of 12–128 characters");
+    const hashed=passwordHash(data.password,{role:"admin"});
+    this.db.prepare("UPDATE accounts SET password=? WHERE username=?").run(hashed,username);
+    this.db.prepare("DELETE FROM sessions WHERE username=?").run(username);
+   }else if(data.password!==undefined&&data.password!=="")fail("Use the separate password reset workflow; ordinary account edits preserve credentials");
    this.db.prepare("UPDATE accounts SET role=?,workspace=? WHERE username=?").run(role,workspaceId,username);
    this.db.prepare("DELETE FROM account_views WHERE username=?").run(username);this.db.prepare("DELETE FROM account_scopes WHERE username=?").run(username);
    if(viewId)this.db.prepare("INSERT INTO account_views VALUES(?,?)").run(username,viewId);if(direct.length)this.db.prepare("INSERT INTO account_scopes VALUES(?,?)").run(username,JSON.stringify(direct));
-   const updated=this.account(username);this.configAudit(actor.username,"account-edit",username,this.scopeSummary(old)+" → "+this.scopeSummary(updated),[username]);return updated;
+   const updated=this.account(username);this.configAudit(actor.username,"account-edit",username,this.scopeSummary(old)+" → "+this.scopeSummary(updated)+(promotion?"; new Admin password set; sessions revoked":""),[username]);return updated;
   });
  }
  resetPassword(actor,{username,password}){
   const source=this.account(actor.username),target=this.account(username);
   if(!source?.active||source.role!=="admin"||!target?.active||target.role==="admin")fail("Admin may reset active non-admin accounts only",403);
-  const hashed=passwordHash(password);
+  const hashed=passwordHash(password,{role:target.role});
   return this.tx(()=>{this.db.prepare("UPDATE accounts SET password=? WHERE username=?").run(hashed,username);this.db.prepare("DELETE FROM sessions WHERE username=?").run(username);this.configAudit(actor.username,"password-reset",username,"Password reset; sessions revoked",[username]);return {ok:true};});
  }
  disableAccount(actor,username){
@@ -319,6 +337,73 @@ export class Store{
    try{result={ok:true,record:this.mutate(actor,op),epoch:this.epoch()};}
    catch(e){if(!(e instanceof StoreError))throw e;result={ok:false,conflict:e.status===409,status:e.status,error:e.message,current:this.get(op.recordId),epoch:this.epoch()};}
    this.db.prepare("INSERT INTO ops VALUES(?,?,?,?)").run(op.opId,actor.username,body,JSON.stringify(result));return result;
+  });
+ }
+ bulkTasks(actor,op){
+  // Online-only atomic transaction. The same request ID can safely be retried
+  // if the response is lost; unlike individual task operations, a failed batch
+  // records no successes and cannot partially change a task.
+  if(!op||typeof op!=="object"||Array.isArray(op)||op.confirm!=="APPLY BULK TASK EDIT")fail("Review and confirm the bulk task edit");
+  id(op.opId);
+  if(!Array.isArray(op.items)||op.items.length<1||op.items.length>200||op.items.some(x=>!x||typeof x!=="object"||!Number.isSafeInteger(x.baseRev)||x.baseRev<1))fail("Select 1–200 saved task revisions");
+  const ids=op.items.map(x=>id(x.id));if(new Set(ids).size!==ids.length)fail("Duplicate selected task");
+  const changes=op.changes;if(!changes||typeof changes!=="object"||Array.isArray(changes)||!Object.keys(changes).length||Object.keys(changes).some(k=>!["due","owner","projectId"].includes(k)))fail("Choose only due date, assignment, or project changes");
+  const dateValid=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v&&v>="1900-01-01"&&v<="9999-12-31";
+  if(Object.hasOwn(changes,"due")){
+   const v=changes.due;if(!v||!["set","clear","shift"].includes(v.mode)||v.mode==="set"&&!dateValid(v.date)||v.mode==="shift"&&(!Number.isInteger(v.days)||Math.abs(v.days)>3650||v.days===0))fail("Choose a valid due date, clear it, or shift by 1–3650 days");
+  }
+  if(Object.hasOwn(changes,"owner")){const v=changes.owner;if(!v||!["workspace","unassigned","account"].includes(v.mode)||v.mode==="account"&&(typeof v.username!=="string"||!userPattern.test(v.username)))fail("Choose a valid task owner");}
+  if(Object.hasOwn(changes,"projectId"))id(changes.projectId,true);
+  const body=JSON.stringify(op);if(body.length>60000)fail("Bulk operation too large",413);
+  return this.tx(()=>{
+   const fresh=this.account(actor.username);if(!fresh?.active||!canApprove(fresh))fail("Coach or Admin only",403);
+   if(op.epoch!==this.epoch())fail("Hub dataset changed; sync and review the batch again",409);
+   const prior=this.db.prepare("SELECT * FROM ops WHERE id=?").get(op.opId);
+   if(prior){if(prior.actor!==fresh.username||prior.body!==body)fail("Operation ID reused with different data",409);return JSON.parse(prior.result);}
+   const records=this.records(),byRecord=new Map(records.map(r=>[r.id,r])),revisions=new Map(op.items.map(x=>[x.id,x.baseRev])),updates=[];
+   for(const taskId of ids){
+    const current=byRecord.get(taskId);
+    if(!current||current.rev!==revisions.get(taskId))fail("A selected task changed; no tasks modified. Sync and review again",409);
+    if(current.kind!=="task"||current.isIdea||!["draft","in-progress","returned"].includes(current.status))fail("Bulk edits apply only to unfinished committed tasks; return reviewed work first",409);
+    if(!canEdit(fresh,current))fail("Role cannot edit a selected task",403);
+    const next={...current},notes=[];
+    if(Object.hasOwn(changes,"due")){
+     const v=changes.due;let d=v.mode==="set"?v.date:"";
+     if(v.mode==="shift"){
+      if(!dateValid(current.due))fail("Selected task has no valid due date; set a date instead: "+current.title,409);
+      const n=new Date(current.due+"T00:00:00Z");n.setUTCDate(n.getUTCDate()+v.days);d=n.toISOString().slice(0,10);
+      if(!dateValid(d))fail("Shifted due date out of range: "+current.title,409);
+     }
+     if(d!==current.due){next.due=d;notes.push("due "+(current.due||"none")+" → "+(d||"none"));}
+    }
+    if(Object.hasOwn(changes,"owner")){
+     const v=changes.owner;
+     const owner=v.mode==="workspace"?{type:"workspace",workspaceId:current.workspaceId}:v.mode==="account"?{type:"account",workspaceId:current.workspaceId,username:v.username}:null;
+     if(owner?.type==="account"&&!this.ownerEligible(owner.username,current.workspaceId))fail("Owner is disabled or outside a selected task workspace: "+current.title,403);
+     if(JSON.stringify(owner)!==JSON.stringify(current.owner||null)){
+      if(owner)next.owner=owner;else delete next.owner;
+      const label=o=>o?.type==="account"?o.username:o?.type==="workspace"?"workspace team":o?.type==="review"?"review":"unassigned";
+      notes.push("owner "+label(current.owner)+" → "+label(owner));
+     }
+    }
+    if(Object.hasOwn(changes,"projectId")&&changes.projectId!==current.projectId){
+     next.projectId=changes.projectId;notes.push("project "+(byRecord.get(current.projectId)?.title||"none")+" → "+(byRecord.get(next.projectId)?.title||"none"));
+    }
+    if(!notes.length)continue;
+    // Only the chosen planning metadata changes. Preserve all checklist work,
+    // status, prerequisite/trace links, evidence and nonselected fields.
+    validateRef(next,records);
+    updates.push({record:{...next,rev:current.rev+1,approvalBasis:{},updated:now()},reason:("Bulk planning edit · "+notes.join("; ")).slice(0,500)});
+   }
+   // A changed prerequisite revision invalidates downstream reviewed work.
+   // Fail safe rather than silently invalidate submitted or approved records.
+   const changed=new Set(updates.map(x=>x.record.id)),seen=new Set(changed),queue=[...changed];
+   while(queue.length){const k=queue.shift();for(const r of records){if(r.status!=="archived"&&!seen.has(r.id)&&r.links.includes(k)){seen.add(r.id);queue.push(r.id);if(["submitted","approved"].includes(r.status))fail("A selected task is a prerequisite of reviewed work: "+r.title+". Return reviewed work before bulk editing.",409);}}}
+   if(this.cursor()+updates.length>MAX_HISTORY)fail("History limit reached; export/archive in a separate dataset",409);
+   for(const {record,reason}of updates){this.putRecord(record);this.event(record,fresh.username,"bulk-edit",reason);}
+   const result={ok:true,changed:updates.length,selected:ids.length,epoch:this.epoch()};
+   this.db.prepare("INSERT INTO ops VALUES(?,?,?,?)").run(op.opId,fresh.username,body,JSON.stringify(result));
+   return result;
   });
  }
  mutate(actor,op){
@@ -412,6 +497,52 @@ export class Store{
   }
   if(this.cursor()>=MAX_HISTORY)fail("History limit reached; export/archive in a separate dataset",409);
   this.putRecord(r);this.event(r,actor.username,action,action==="assign"?(r.owner?.type==="account"?"Assigned to "+r.owner.username:r.owner?.type==="workspace"?"Assigned to workspace team":"Unassigned"):reason);return r;
+ }
+ templateActor(actor){
+  const fresh=this.account(actor.username);
+  if(!fresh?.active||!canApprove(fresh))fail("Admin or Coach only",403);
+  return fresh;
+ }
+ exportSeasonTemplate(actor,input){
+  this.templateActor(actor);
+  return exportSeasonTemplate(this.records(),input,{fail,normalizeFields,validateRef});
+ }
+ templateToken(actor,staged){
+  const key=this.db.prepare("SELECT value FROM meta WHERE key='season-template-key-v1'").get()?.value;
+  if(!key)fail("Season template preview unavailable",500);
+  // Bind to authorized account, dataset epoch, normalized plan and anchor.
+  // Stable across restarts and retries. The signed preview is not a write.
+  const digest=createHash("sha256").update(JSON.stringify({epoch:this.epoch(),actor:actor.username,preview:staged.preview,rows:staged.rows})).digest("hex");
+  const token=createHmac("sha256",Buffer.from(key,"hex")).update(digest).digest("hex");
+  return {digest,token};
+ }
+ validateTemplateCapacity(staged){
+  const records=this.records();
+  if(records.some(r=>r.kind==="season"&&r.title.trim().toLowerCase()===staged.preview.title.toLowerCase()))fail("A season with this title already exists; choose a distinct name",409);
+  if(records.length+staged.rows.length>MAX_RECORDS||this.cursor()+staged.rows.length>MAX_HISTORY)fail("New season would exceed the Hub record or history limit",409);
+ }
+ previewSeasonTemplate(actor,input){
+  actor=this.templateActor(actor);
+  const staged=stageSeasonTemplate(input,{fail,normalizeFields,validateRef});
+  this.validateTemplateCapacity(staged);
+  return {...staged.preview,leadAccounts:Number(this.db.prepare("SELECT COUNT(*) n FROM accounts WHERE active=1 AND role='lead'").get().n),previewToken:this.templateToken(actor,staged).token};
+ }
+ createSeasonTemplate(actor,input){
+  return this.tx(()=>{
+   actor=this.templateActor(actor);
+   if(input?.confirm!=="CREATE NEW SEASON")fail("Explicit new season confirmation required",403);
+   const staged=stageSeasonTemplate(input,{fail,normalizeFields,validateRef}),{digest,token}=this.templateToken(actor,staged);
+   if(typeof input.previewToken!=="string"||!/^[a-f0-9]{64}$/.test(input.previewToken)||!timingSafeEqual(Buffer.from(input.previewToken,"hex"),Buffer.from(token,"hex")))fail("Preview the exact season and dates again before creating",409);
+   const opId="season-template-"+token,previous=this.db.prepare("SELECT actor,body,result FROM ops WHERE id=?").get(opId);
+   if(previous){if(previous.actor!==actor.username||previous.body!==digest)fail("Template preview token already used",409);return JSON.parse(previous.result);}
+   this.validateTemplateCapacity(staged);
+   const records=materializeSeasonTemplate(staged,{validateRef}),season=records.find(r=>r.kind==="season");
+   for(const r of records){if(this.get(r.id))fail("New record ID collision; preview again",409);this.putRecord(r);this.event(r,actor.username,"template-create","Created new draft from reusable season template");}
+   const result={ok:true,seasonId:season.id,...staged.preview};
+   this.configAudit(actor.username,"season-template-create",season.id,"Created new season "+season.title+" ("+records.length+" fresh draft records)",[]);
+   this.db.prepare("INSERT INTO ops VALUES(?,?,?,?)").run(opId,actor.username,digest,JSON.stringify(result));
+   return result;
+  });
  }
  export(actor){
   if(this.account(actor.username)?.role!=="admin"||!this.account(actor.username)?.active)fail("Admin only",403);
