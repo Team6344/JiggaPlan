@@ -1,14 +1,17 @@
-# ⚡ JiggaPlan — Lab Beta 7
+# ⚡ JiggaPlan — Lab Beta 8
 
 **Yale Jiggawattz · FIRST Robotics Competition Team 6344**
 
-A local-first planning experiment. Beta 7 keeps the simpler everyday workflow
+A local-first planning experiment. Beta 8 keeps the simpler everyday workflow
 to three views: **Board**, **Timeline** and **Flow**. It is a home test with fictional data,
 not a school or competition production system.
 
 ## Start here
 
-Beta 7 retains your last fully rendered scoped view while synchronization runs, keeps explicit filters even when an intermediate delta has no matches, and only redraws when displayed data or authority changes. A revoked scope is removed promptly; offline or queued work is not shown as freshly confirmed.
+- Search task names across Board, Timeline and Flow, within your assigned view and current filters. Clear to restore all matches.
+- The compact header and filters free tablet screen space. Flow defaults to readable 100% zoom, with optional Fit, focus and fullscreen. From task detail use Show on Board or Show in Flow to locate its card.
+
+Beta 8 retains your last fully rendered scoped view while synchronization runs, keeps explicit filters even when an intermediate delta has no matches, and only redraws when displayed data or authority changes. A revoked scope is removed promptly; offline or queued work is not shown as freshly confirmed.
 
 - Open **Board** to see Waiting, Ready, In progress, Review and Done. The
   **Next up** card suggests actionable work in the current workspace/project.
@@ -30,9 +33,9 @@ Beta 7 retains your last fully rendered scoped view while synchronization runs, 
 
 ## Existing Unraid installation
 
-**[Beta 7 upgrade guide](docs/UPGRADE-BETA7.md)**
+**[Beta 8 upgrade guide](docs/UPGRADE-BETA8.md)**
 
-The image is `ghcr.io/team6344/jiggaplan:0.0.1-beta.7` (after verified
+The image is `ghcr.io/team6344/jiggaplan:0.0.1-beta.8` (after verified
 publication). Sync clients, export and back up the old data before updating
 the existing container. Keep its `/data` mapping, credentials and ports.
 Startup never resets old records. Do not reset: the existing sample and all edits stay exactly as they were. Accounts retain
@@ -43,10 +46,10 @@ For new installs, see [Unraid installation](docs/UNRAID.md). Set a unique
 
 ## Sync display update
 
-Beta 7 retains the sync-time view flicker fix in the web interface and bundled Android UI. For Android use the separately built matching Beta 7 APK when available; update in place using the same signing identity. The web source preserves the previous Android shell metadata; the Android packaging variant sets the new manifest version. Trusted HTTPS
+Beta 8 retains the sync-time view flicker fix in the web interface and bundled Android UI. For Android use the separately built matching Beta 8 APK when available; update in place using the same signing identity. The web source preserves the previous Android shell metadata; the Android packaging variant sets the new manifest version. Trusted HTTPS
 is needed for browser offline shell caching on your LAN (see
 [network/offline guidance](docs/NETWORK-AND-OFFLINE.md)). The Android directory
-is retained only as historical Beta 2 source and is not a Beta 7 Android build target without a packaging version update.
+is retained only as historical Beta 2 source and is not a Beta 8 Android build target without a packaging version update.
 
 The Hub uses local SQLite, durable revision-checked operations, local offline
 queues and explicit conflicts. The app has no telemetry, account service, CDN,

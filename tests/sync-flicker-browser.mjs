@@ -95,9 +95,9 @@ try{
  // Revocation known on initial /me is applied before a deliberately slow pull.
  const early=await login({width:1440,height:900},"single-sync");const priorNames=await names(early.p);
  store.editAccount(admin,{username:"single-sync",role:"lead",workspaceId:"ws-programming"});
- let entered=false,release;const gate=new Promise(r=>release=r);
- await early.p.route("**/api/pull?**",async route=>{if(!entered){entered=true;await gate;}await route.continue();});
+ let entered=false,release,markEntered;const gate=new Promise(r=>release=r),enteredGate=new Promise(r=>markEntered=r);
+ await early.p.route("**/api/pull?**",async route=>{if(!entered){entered=true;markEntered();await gate;}await route.continue();});
  await observe(early.p,priorNames);await early.p.getByRole("button",{name:"Sync now",exact:true}).click();
- await early.p.waitForFunction(()=>document.querySelectorAll(".board .record").length===0);assert.ok(entered);assert.equal(await early.p.getByLabel("Workspace",{exact:true}).inputValue(),"ws-cad");release();await confirmed(early.p);check(await finish(early.p),{allowEmpty:true});assert.deepEqual(await names(early.p),[]);await early.ctx.close();
+ await early.p.waitForFunction(()=>document.querySelectorAll(".board .record").length===0);await Promise.race([enteredGate,new Promise((_,reject)=>setTimeout(()=>reject(Error("pull never started")),3000))]);assert.ok(entered);assert.equal(await early.p.getByLabel("Workspace",{exact:true}).inputValue(),"ws-cad");release();await confirmed(early.p);check(await finish(early.p),{allowEmpty:true});assert.deepEqual(await names(early.p),[]);await early.ctx.close();
  assert.deepEqual(errors,[]);console.log("PASS Beta6 intermediate DOM/frame observations: delayed multipage explicit project, no-op node identity, named/direct/single admin previews, early and mid-sync revocation, network failure/recovery, queued edit ACK across desktop/phone/Fire viewports");}
 }finally{await browser.close();await new Promise(r=>server.close(r));store.close();}
