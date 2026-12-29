@@ -60,7 +60,11 @@ export class Store{
   CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,username TEXT NOT NULL,expires INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY,json TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,record_id TEXT NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,stamp TEXT NOT NULL,json TEXT NOT NULL,reason TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS ops(id TEXT PRIMARY KEY,actor TEXT NOT NULL,body TEXT NOT NULL,result TEXT NOT NULL);`);
+  CREATE TABLE IF NOT EXISTS ops(id TEXT PRIMARY KEY,actor TEXT NOT NULL,body TEXT NOT NULL,result TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS custom_views(id TEXT PRIMARY KEY,name TEXT NOT NULL,workspaces TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS account_views(username TEXT PRIMARY KEY,view_id TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS account_scopes(username TEXT PRIMARY KEY,workspaces TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS config_audit(seq INTEGER PRIMARY KEY AUTOINCREMENT,actor TEXT NOT NULL,stamp TEXT NOT NULL,action TEXT NOT NULL,target TEXT NOT NULL,summary TEXT NOT NULL,affected TEXT NOT NULL);`);
   if(!this.db.prepare("SELECT username FROM accounts WHERE role='admin'").get()){
    if(!adminPassword)fail("Set a unique JIGGAPLAN_ADMIN_PASSWORD to initialize the Hub",500);
    const hashed=passwordHash(adminPassword);
@@ -71,6 +75,7 @@ export class Store{
    });
   }
   if(!this.epoch())fail("Database requires recovery",500);
+  this.initializeViews();
  }
  seedSample(samples,actor){
   const rows=samples.map(sample=>({...normalizeFields(sample),rev:1,status:["in-progress","approved","submitted"].includes(sample.seedStatus)?sample.seedStatus:"draft",approvalBasis:{},updated:now()}));
@@ -83,7 +88,9 @@ export class Store{
   return this.tx(()=>{
    if(data.epoch!==this.epoch()||data.cursor!==this.cursor())fail("Data changed since backup. Export again and confirm.",409);
    const sample=fictionalSample(),known=new Set(sample.map(r=>r.id));
-   for(const a of this.db.prepare("SELECT DISTINCT workspace FROM accounts WHERE role='lead'").all()){
+   const assigned=this.db.prepare("SELECT DISTINCT workspace FROM accounts WHERE role='lead'").all();
+   for(const v of [...this.db.prepare("SELECT workspaces FROM custom_views").all(),...this.db.prepare("SELECT workspaces FROM account_scopes").all()])for(const workspace of JSON.parse(v.workspaces))assigned.push({workspace});
+   for(const a of assigned){
     if(!a.workspace)continue;
     id(a.workspace);
     if(known.has(a.workspace)){if(sample.find(r=>r.id===a.workspace)?.kind!=="workspace")fail("A custom workspace ID conflicts with the sample; back up and rename it first",409);continue;}
@@ -93,7 +100,7 @@ export class Store{
    }
    this.db.exec("DELETE FROM records; DELETE FROM events; DELETE FROM ops; DELETE FROM sqlite_sequence WHERE name='events';");
    this.setMeta("epoch",randomUUID());
-   this.seedSample(sample,actor.username);
+   this.seedSample(sample,actor.username);this.configAudit(actor.username,"sample-reset","dataset","Explicit fictional sample reset",[]);
    return {epoch:this.epoch(),cursor:this.cursor(),records:this.records()};
   });
  }
@@ -106,7 +113,43 @@ export class Store{
  putRecord(record){this.db.prepare("INSERT INTO records VALUES(?,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json").run(record.id,JSON.stringify(record));}
  event(r,actor,action,reason=""){this.db.prepare("INSERT INTO events(record_id,actor,action,stamp,json,reason) VALUES(?,?,?,?,?,?)").run(r.id,actor,action,now(),JSON.stringify(r),reason);}
  cursor(){return Number(this.db.prepare("SELECT COALESCE(MAX(seq),0) n FROM events").get().n);}
- account(username){const a=this.db.prepare("SELECT username,role,workspace,active FROM accounts WHERE username=?").get(username);return a?{username:a.username,role:a.role,workspaceId:a.workspace,active:!!a.active}:null;}
+ workspaceActive(workspace){const w=this.get(workspace);return w?.kind==="workspace"&&w.status!=="archived";}
+ getView(viewId){const r=this.db.prepare("SELECT id,name,workspaces FROM custom_views WHERE id=?").get(viewId);return r?{id:r.id,name:r.name,workspaceIds:JSON.parse(r.workspaces)}:null;}
+ initializeViews(){
+  if(this.db.prepare("SELECT value FROM meta WHERE key='views-initialized-v1'").get())return;
+  this.tx(()=>{
+   for(const [key,name,ids]of [["technical-student-lead","Technical Student Lead",["ws-strategy","ws-cad","ws-mechanical","ws-electrical","ws-programming"]],["business-student-lead","Business Student Lead",["ws-business","ws-fundraising","ws-marketing"]]]){
+    const valid=ids.filter(id=>this.workspaceActive(id));if(valid.length)this.db.prepare("INSERT OR IGNORE INTO custom_views VALUES(?,?,?)").run(key,name,JSON.stringify(valid));
+   }
+   this.setMeta("views-initialized-v1","1");
+  });
+ }
+ listViews(actor){if(this.account(actor.username)?.role!=="admin"||!this.account(actor.username)?.active)fail("Admin only",403);return this.db.prepare("SELECT id FROM custom_views ORDER BY name").all().map(r=>this.getView(r.id));}
+ saveView(actor,data){
+  if(this.account(actor.username)?.role!=="admin"||!this.account(actor.username)?.active)fail("Admin only",403);
+  const viewId=data.id?id(data.id):randomUUID(),name=str(data.name,80),workspaceIds=listIds(data.workspaceIds);
+  if(!name||!workspaceIds.length||workspaceIds.some(w=>!this.workspaceActive(w)))fail("Choose a name and at least one active workspace");
+  if(data.id&&!this.getView(viewId))fail("View does not exist",404);
+  if(this.db.prepare("SELECT id FROM custom_views WHERE lower(name)=lower(?) AND id<>?").get(name,viewId))fail("View name already exists",409);
+  if(!data.id&&this.db.prepare("SELECT COUNT(*) n FROM custom_views").get().n>=100)fail("View limit reached",409);
+  return this.tx(()=>{const old=this.getView(viewId);this.db.prepare("INSERT INTO custom_views VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,workspaces=excluded.workspaces").run(viewId,name,JSON.stringify(workspaceIds));
+   const affected=this.db.prepare("SELECT username FROM account_views WHERE view_id=?").all(viewId).map(r=>r.username);
+   this.configAudit(actor.username,old?"view-edit":"view-create",viewId,(old?old.name+" ["+this.scopeLabels(old.workspaceIds)+"] → ":"")+name+" ["+this.scopeLabels(workspaceIds)+"]",affected);return this.getView(viewId);});
+ }
+ deleteView(actor,viewId){
+  if(this.account(actor.username)?.role!=="admin"||!this.account(actor.username)?.active)fail("Admin only",403);
+  id(viewId);if(this.db.prepare("SELECT username FROM account_views WHERE view_id=?").get(viewId))fail("Reassign every account using this view before deleting it",409);
+  const existing=this.getView(viewId);if(!existing)fail("View does not exist",404);
+  this.tx(()=>{this.db.prepare("DELETE FROM custom_views WHERE id=?").run(viewId);this.configAudit(actor.username,"view-delete",viewId,existing.name,[]);});
+ }
+ account(username){
+  const a=this.db.prepare("SELECT username,role,workspace,active FROM accounts WHERE username=?").get(username);if(!a)return null;
+  const assignment=this.db.prepare("SELECT view_id FROM account_views WHERE username=?").get(username),view=assignment?this.getView(assignment.view_id):null;
+  const viewId=a.role==="lead"?assignment?.view_id||"":"";
+  const direct=this.db.prepare("SELECT workspaces FROM account_scopes WHERE username=?").get(username);
+  const workspaceIds=a.role==="lead"?(viewId?(view?.workspaceIds||[]):direct?JSON.parse(direct.workspaces):a.workspace?[a.workspace]:[]).filter(w=>this.workspaceActive(w)):[];
+  return {username:a.username,role:a.role,workspaceId:a.workspace,workspaceIds,viewId,viewName:viewId?view?.name||"Unavailable view":direct&&a.role==="lead"?"Custom workspace selection":"",active:!!a.active};
+ }
  authenticate(username,password){
   const row=this.db.prepare("SELECT * FROM accounts WHERE username=?").get(typeof username==="string"?username:"");
   // Do comparable work even for unknown accounts, and return a uniform auth error.
@@ -119,20 +162,63 @@ export class Store{
  }
  session(token){if(typeof token!=="string"||!/^[a-f0-9]{64}$/.test(token))fail("Sign in to the Hub",401);
   const s=this.db.prepare("SELECT username FROM sessions WHERE hash=? AND expires>?").get(hashToken(token),Date.now());
-  const a=s&&this.account(s.username);if(!a?.active||a.role==="lead"&&(!this.get(a.workspaceId)||this.get(a.workspaceId).status==="archived"))fail("Sign in to the Hub",401);return a;}
+  const a=s&&this.account(s.username);if(!a?.active||a.role==="lead"&&!a.workspaceIds.length)fail("Sign in to the Hub or ask Admin to assign active workspaces",401);return a;}
  logout(token){if(token)this.db.prepare("DELETE FROM sessions WHERE hash=?").run(hashToken(token));}
- listAccounts(actor){if(actor.role!=="admin")fail("Admin only",403);return this.db.prepare("SELECT username FROM accounts ORDER BY username").all().map(x=>this.account(x.username));}
+ listAccounts(actor){const current=this.account(actor.username);if(current?.role!=="admin"||!current.active)fail("Admin only",403);return this.db.prepare("SELECT username FROM accounts ORDER BY username").all().map(x=>this.account(x.username));}
+ accountAssignment(data){
+  const role=data.role;if(!["admin","mentor","lead"].includes(role))fail("Choose Student or Mentor role");
+  if(role!=="lead")return {role,workspaceId:"",viewId:"",direct:[]};
+  const viewId=data.viewId?id(data.viewId):"",selected=Array.isArray(data.workspaceIds)?listIds(data.workspaceIds):null;
+  if(viewId){
+   const v=this.getView(viewId);if(!v||!v.workspaceIds.length||v.workspaceIds.some(w=>!this.workspaceActive(w)))fail("Choose an available custom view");
+   if(selected&&(selected.length!==v.workspaceIds.length||selected.some(w=>!v.workspaceIds.includes(w))))fail("Preset changed; reload or save the exact checked workspaces as custom scope",409);
+   return {role,workspaceId:"",viewId,direct:[]};
+  }
+  const ids=selected||[id(data.workspaceId)];
+  if(!ids.length||ids.some(w=>!this.workspaceActive(w)))fail("Choose at least one active workspace");
+  return {role,workspaceId:ids.length===1?ids[0]:"",viewId:"",direct:ids.length>1?ids:[]};
+ }
+ scopeLabels(ids){return ids.map(w=>this.get(w)?.title||w).join(", ");}
+ scopeSummary(a){return a.role==="lead"?"Student · "+(a.viewName?a.viewName+" · ":"")+this.scopeLabels(a.workspaceIds):a.role==="admin"?"Mentor with Admin permission":"Mentor";}
+ configAudit(actor,action,target,summary,affected=[]){
+  if(Number(this.db.prepare("SELECT COUNT(*) n FROM config_audit").get().n)>=MAX_HISTORY)fail("Configuration audit limit reached; back up the Hub",409);
+  this.db.prepare("INSERT INTO config_audit(actor,stamp,action,target,summary,affected) VALUES(?,?,?,?,?,?)").run(actor,now(),action,target,summary,JSON.stringify(affected));
+ }
+ userAudit(actor,{user="",offset=0}={}){
+  const current=this.account(actor.username);if(!current?.active||current.role!=="admin")fail("Admin only",403);
+  if(user&&!this.account(user))fail("Unknown account",404);
+  if(!Number.isSafeInteger(offset)||offset<0||offset>MAX_HISTORY*2)fail("Invalid page");
+  const q=this.db.prepare(`SELECT * FROM (
+   SELECT seq,actor,stamp,action,record_id AS target,json AS summary,'task' AS source FROM events WHERE (?='' OR actor=?)
+   UNION ALL SELECT seq,actor,stamp,action,target,summary,'config' AS source FROM config_audit WHERE (?='' OR actor=? OR target=? OR EXISTS(SELECT 1 FROM json_each(affected) WHERE value=?))
+  ) ORDER BY stamp DESC,source DESC,seq DESC LIMIT 51 OFFSET ?`);
+  const rows=q.all(user,user,user,user,user,user,offset),items=rows.slice(0,50).map(r=>{let summary=r.summary;if(r.source==="task"){const data=JSON.parse(r.summary);summary=data.title||r.target;}return {...r,summary};});
+  return {accounts:this.listAccounts(actor),items,nextOffset:rows.length>50?offset+50:null};
+ }
  createAccount(actor,data){
-  if(actor.role!=="admin")fail("Admin only",403);
-  const {username,role}=data;if(typeof username!=="string"||!userPattern.test(username)||!["admin","mentor","lead"].includes(role))fail("Use a fictional account alias and valid role");
-  const workspaceId=role==="lead"?id(data.workspaceId):"";
-  if(workspaceId){const w=this.get(workspaceId);if(!w||w.kind!=="workspace"||w.status==="archived")fail("Choose active workspace");}
+  if(this.account(actor.username)?.role!=="admin"||!this.account(actor.username)?.active)fail("Admin only",403);
+  const {username}=data;if(typeof username!=="string"||!userPattern.test(username))fail("Use a fictional account alias");
+  const {role,workspaceId,viewId,direct}=this.accountAssignment(data);
   if(this.account(username))fail("That account already exists",409);
-  const hashed=passwordHash(data.password);this.db.prepare("INSERT INTO accounts VALUES(?,?,?,?,1)").run(username,role,workspaceId,hashed);return this.account(username);
+  const hashed=passwordHash(data.password);
+  return this.tx(()=>{this.db.prepare("INSERT INTO accounts VALUES(?,?,?,?,1)").run(username,role,workspaceId,hashed);if(viewId)this.db.prepare("INSERT INTO account_views VALUES(?,?)").run(username,viewId);if(direct.length)this.db.prepare("INSERT INTO account_scopes VALUES(?,?)").run(username,JSON.stringify(direct));const created=this.account(username);this.configAudit(actor.username,"account-create",username,this.scopeSummary(created),[username]);return created;});
+ }
+ editAccount(actor,data){
+  if(this.account(actor.username)?.role!=="admin"||!this.account(actor.username)?.active)fail("Admin only",403);
+  const username=data.username;if(!this.account(username))fail("Account not found",404);
+  const {role,workspaceId,viewId,direct}=this.accountAssignment(data);
+  if(username===actor.username&&role!=="admin")fail("You cannot remove your own admin permission",403);
+  return this.tx(()=>{
+   const old=this.account(username);
+   this.db.prepare("UPDATE accounts SET role=?,workspace=? WHERE username=?").run(role,workspaceId,username);
+   this.db.prepare("DELETE FROM account_views WHERE username=?").run(username);this.db.prepare("DELETE FROM account_scopes WHERE username=?").run(username);
+   if(viewId)this.db.prepare("INSERT INTO account_views VALUES(?,?)").run(username,viewId);if(direct.length)this.db.prepare("INSERT INTO account_scopes VALUES(?,?)").run(username,JSON.stringify(direct));
+   const updated=this.account(username);this.configAudit(actor.username,"account-edit",username,this.scopeSummary(old)+" → "+this.scopeSummary(updated),[username]);return updated;
+  });
  }
  disableAccount(actor,username){
-  if(actor.role!=="admin"||username===actor.username)fail("Admin cannot disable their current account",403);
-  this.tx(()=>{this.db.prepare("UPDATE accounts SET active=0 WHERE username=?").run(username);this.db.prepare("DELETE FROM sessions WHERE username=?").run(username);});
+  if(this.account(actor.username)?.role!=="admin"||!this.account(actor.username)?.active||username===actor.username)fail("Admin cannot disable their current account",403);
+  this.tx(()=>{this.db.prepare("UPDATE accounts SET active=0 WHERE username=?").run(username);this.db.prepare("DELETE FROM sessions WHERE username=?").run(username);this.configAudit(actor.username,"account-disable",username,"Account disabled",[username]);});
  }
  pull(after,epoch){
   const cursor=this.cursor(),current=this.epoch();
@@ -146,6 +232,7 @@ export class Store{
   if(op.epoch!==this.epoch())return{ok:false,conflict:true,error:"Hub dataset changed; inspect server records before resubmission",current:this.get(op.recordId),epoch:this.epoch()};
   const body=JSON.stringify(op);if(body.length>60000)fail("Operation too large",413);
   return this.tx(()=>{
+   const fresh=this.account(actor.username);if(!fresh?.active)fail("Account is disabled",403);actor=fresh;
    const prior=this.db.prepare("SELECT * FROM ops WHERE id=?").get(op.opId);
    if(prior){if(prior.actor!==actor.username||prior.body!==body)fail("Operation ID reused with different data",409);return JSON.parse(prior.result);}
    let result;
@@ -169,7 +256,9 @@ export class Store{
     if(!canEdit(actor,current))fail("Role cannot edit this record",403);
     r={...normalizeFields({...current,...op.fields,id:current.id,kind:current.kind}),status:"draft",rev:current.rev+1,approvalBasis:{},updated:now()};
     if(current.requiresReview===true&&r.requiresReview===false&&!canApprove(actor))fail("Mentor or Admin must remove formal review requirement",403);
-    if(actor.role!=="admin"&&(r.seasonId!==current.seasonId||r.workspaceId!==current.workspaceId))fail("Only admin may move work between workspaces/seasons",403);
+    if(actor.role!=="admin"&&r.seasonId!==current.seasonId)fail("Only admin may move work between seasons",403);
+    if(actor.role==="lead"&&!canEdit(actor,r))fail("Destination workspace outside assigned view",403);
+    if(actor.role==="mentor"&&r.workspaceId!==current.workspaceId)fail("Only admin or scoped student may move work between workspaces",403);
     validateRef(r,records);
    }else if(action==="checklist"){
     if(!canEdit(actor,current)||!WORK.includes(current.kind))fail("Role cannot update checklist",403);
@@ -213,6 +302,7 @@ export class Store{
     }
    }else if(action==="archive"){
     if(actor.role!=="admin"||!reason)fail("Admin archive with reason required",403);
+    if(current.kind==="workspace"&&(this.db.prepare("SELECT username FROM accounts WHERE role='lead' AND workspace=?").get(current.id)||[...this.db.prepare("SELECT workspaces FROM custom_views").all(),...this.db.prepare("SELECT workspaces FROM account_scopes").all()].some(v=>JSON.parse(v.workspaces).includes(current.id))))fail("Remove workspace from custom views and reassign accounts first",409);
     if(records.some(x=>x.id!==current.id&&x.status!=="archived"&&[x.seasonId,x.workspaceId,x.projectId,x.recipientId,...x.links,...x.traceIds].includes(current.id)))fail("Archive dependents or remove references first",409);
     r={...current,status:"archived",rev:current.rev+1,approvalBasis:{},updated:now()};
    }else fail("Unknown operation");
@@ -253,6 +343,7 @@ export class Store{
     const r=record.status==="approved"?{...record,status:"submitted",approvalBasis:{},rev:record.rev+1,updated:now()}:record;
     this.putRecord(r);this.event(r,actor.username,"restore","Restored test record; prior approval requires fresh review");
    }
+   this.configAudit(actor.username,"dataset-restore","dataset","Explicit test-data restore",[]);
    return{epoch:this.epoch(),records:this.records(),cursor:this.cursor()};
   });
  }

@@ -5,11 +5,16 @@ export const STATES=["draft","in-progress","submitted","returned","approved","ar
 export const PRIORITIES=["Must","Should","Could"];
 export function byId(records,id){return records.find(r=>r.id===id);}
 export function canApprove(account){return account?.role==="admin"||account?.role==="mentor";}
+export function accountWorkspaceIds(account){
+ if(account?.role!=="lead")return [];
+ if(Array.isArray(account.workspaceIds))return account.workspaceIds;
+ return account.viewId?[]:account.workspaceId?[account.workspaceId]:[];
+}
 export function canEdit(account,record){
  if(!account||record.status==="archived")return false;
  if(account.role==="admin")return true;
  if(!WORK.includes(record.kind))return false;
- return account.role==="mentor"||account.role==="lead"&&record.workspaceId===account.workspaceId;
+ return account.role==="mentor"||account.role==="lead"&&accountWorkspaceIds(account).includes(record.workspaceId);
 }
 // Derived readiness prevents stale approvals after any prerequisite revision changes.
 // Server and client run the same rule. Queued operations never create green status.

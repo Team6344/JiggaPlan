@@ -107,3 +107,8 @@ details[open] summary{margin-bottom:8px}
 .dep-name{font-weight:700}.dep-workspace{font-size:.85rem;color:#bdc9e1}.dep-note{font-size:.87rem;color:#f3c699}.dep-clear .dep-note{color:#a9e4c2}
 .dep-caution{grid-column:1/-1;color:#f3c699;margin:0}.dep-badge{background:#784d29;color:#ffe0b8}
 @media(max-width:700px){.dependency-panel{grid-template-columns:1fr}}
+.account-workspaces{max-height:360px;overflow-y:auto}
+.account-workspaces label{display:flex;align-items:center;gap:10px;min-height:40px;padding:6px}
+.account-workspaces input[type=checkbox]{min-width:24px;width:24px;height:24px}
+.audit-row{border-top:1px solid #48536f;padding:10px 2px}
+.audit-row p{margin:3px 0;overflow-wrap:anywhere}

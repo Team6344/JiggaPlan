@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-import { KINDS,WORK,PRIORITIES,byId,canApprove,canEdit,effectiveStatus,validApproval,readiness,sortByDue,randomId,startReasons,needsReview,boardStatus,scheduleEnd,scheduleWarnings,dependencyState,dependencyGraph } from "./model.js";
+import { KINDS,WORK,PRIORITIES,byId,canApprove,canEdit,effectiveStatus,validApproval,readiness,sortByDue,randomId,startReasons,needsReview,boardStatus,scheduleEnd,scheduleWarnings,dependencyState,dependencyGraph,accountWorkspaceIds } from "./model.js";
 import { SyncEngine,apiFactory,hubUrl,stateKey } from "./sync.js";
 const $=id=>document.getElementById(id);
 const native=location.hostname==="appassets.androidplatform.net";
 const pointer="jiggaplan.active.v1";
-let engine=null,request=null,account=null,view="task",filters={season:"",workspace:"",project:""},statusMessage="Offline cache · connect to Hub",lastSync="",busy=false,modalContext="",hubConfirmed=false,boardSort="due",timelineOffset=0,timelineMode="days",previewWorkspace="",savedAdminFilters=null;
+let engine=null,request=null,account=null,view="task",filters={season:"",workspace:"",project:""},statusMessage="Offline cache · connect to Hub",lastSync="",busy=false,modalContext="",hubConfirmed=false,boardSort="due",timelineOffset=0,timelineMode="days",previewWorkspace="",savedAdminFilters=null,customViews=[],previewAccounts=[];
 const labelMap={task:"Board",timeline:"Timeline",admin:"Settings"};
 const kindLabel={season:"Season",workspace:"Workspace / subteam",project:"Project",task:"Task",requirement:"Requirement",decision:"Concept decision",handoff:"Handoff",test:"Inspection / test evidence",gate:"Engineering gate",meeting:"Meeting"};
 const make=(tag,attrs={},...children)=>{let node=document.createElement(tag);for(const [k,v]of Object.entries(attrs)){if(v===null||v===undefined)continue;if(k==="class")node.className=v;else if(k==="text")node.textContent=v;else if(k.startsWith("on"))node.addEventListener(k.slice(2),v);else if(k==="disabled"||k==="hidden"||k==="checked"||k==="selected"){node[k]=!!v;}else node.setAttribute(k,String(v));}for(const c of children.flat()){if(c===null||c===undefined)continue;node.append(c instanceof Node?c:document.createTextNode(String(c)));}return node;};
@@ -53,17 +53,17 @@ function showLogin(pref={},message=""){
  $("login").append(form);
 }
 function connect(hub,username,initial={}){
- previewWorkspace="";savedAdminFilters=null;
+ previewWorkspace="";savedAdminFilters=null;customViews=[];previewAccounts=[];
  const key=stateKey(hub,username);
  let current;request=apiFactory(hub,()=>current?.state.token);
- current=new SyncEngine({storage:localStorage,key,initial:{hub,username,...initial},request,notify:()=>{if(engine===current){account=current.state.account;render();}}});
+ current=new SyncEngine({storage:localStorage,key,initial:{hub,username,...initial},request,notify:()=>{if(engine===current){const next=current.state.account;if(account&&next&&(account.role!==next.role||JSON.stringify(accountWorkspaceIds(account))!==JSON.stringify(accountWorkspaceIds(next)))){closeModal();filters.workspace="";filters.project="";if(next.role!=="admin"){previewWorkspace="";view="task";}}account=next;render();}}});
  engine=current;account=engine.state.account;localStorage.setItem(pointer,JSON.stringify({hub,username,key}));
- $("login").hidden=true;$("shell").hidden=false;view="task";filters={season:"",workspace:account?.role==="lead"?account.workspaceId:"",project:""};statusMessage="Cached workspace · sync to verify";render();
+ $("login").hidden=true;$("shell").hidden=false;view="task";filters={season:"",workspace:account?.role==="lead"&&accountWorkspaceIds(account).length===1?accountWorkspaceIds(account)[0]:"",project:""};statusMessage="Cached workspace · sync to verify";render();
 }
 async function syncNow(){
  if(!engine||busy)return;
  busy=true;hubConfirmed=false;statusMessage="Connecting · pending operations stay local";render();
- try{const ok=await engine.sync();if(ok){hubConfirmed=true;lastSync=new Date().toLocaleTimeString();statusMessage="Hub confirmed · "+lastSync;say("");}}
+ try{const ok=await engine.sync();if(ok){if(account?.role==="admin"){try{const [v,a]=await Promise.all([request("/api/views"),request("/api/accounts")]);customViews=v.views;previewAccounts=a.accounts;}catch{customViews=[];previewAccounts=[];}}hubConfirmed=true;lastSync=new Date().toLocaleTimeString();statusMessage="Hub confirmed · "+lastSync;say("");}}
  catch(e){statusMessage=e.status===401?"Local session expired · use Sign in again":"Offline / Hub unavailable · edits retained";say(e.message);}
  finally{busy=false;render();}
 }
@@ -77,7 +77,13 @@ $("lock").addEventListener("click",async()=>{
 });
 function records(){return engine?.state.records||[];}
 function active(kind){return records().filter(r=>r.kind===kind&&r.status!=="archived");}
-function filtered(r){return r.status!=="archived"&&(!filters.season||r.seasonId===filters.season||r.id===filters.season)&&(!filters.workspace||r.workspaceId===filters.workspace||r.recipientId===filters.workspace||r.id===filters.workspace)&&(!filters.project||r.projectId===filters.project||r.id===filters.project);}
+function viewOf(key){return key?.startsWith("view:")?customViews.find(v=>v.id===key.slice(5)):null;}
+function previewAccount(key){return key?.startsWith("account:")?previewAccounts.find(a=>a.username===key.slice(8)&&a.role==="lead"&&a.active):null;}
+function scopeIds(){if(account?.role==="lead")return accountWorkspaceIds(account);if(previewWorkspace)return previewWorkspace.startsWith("view:")?(viewOf(previewWorkspace)?.workspaceIds||[]):previewWorkspace.startsWith("account:")?accountWorkspaceIds(previewAccount(previewWorkspace)):[previewWorkspace];return null;}
+function scopeTitle(){if(previewWorkspace)return viewOf(previewWorkspace)?.name||previewAccount(previewWorkspace)?.username||title(previewWorkspace);return account?.viewName||title(account?.workspaceId);}
+function roleName(a){return a.role==="admin"?"Mentor · Admin":a.role==="mentor"?"Mentor":"Student";}
+function scopedRecord(r){const scope=scopeIds();return scope===null||scope.includes(r.workspaceId)||scope.includes(r.id);}
+function filtered(r){return scopedRecord(r)&&r.status!=="archived"&&(!filters.season||r.seasonId===filters.season||r.id===filters.season)&&(!filters.workspace||r.workspaceId===filters.workspace||r.recipientId===filters.workspace||r.id===filters.workspace)&&(!filters.project||r.projectId===filters.project||r.id===filters.project);}
 function pending(r){return engine.state.queue.find(x=>x.recordId===r.id);}
 function conflicts(r){return engine.state.conflicts.filter(x=>x.op.recordId===r.id);}
 function hasPendingDependency(r,seen=new Set()){
@@ -139,7 +145,7 @@ function render(){
  const openDep=$("modal")?.querySelector(".dependency-panel");const openRecord=modalContext&&byId(records(),modalContext);if(openDep&&openRecord)openDep.replaceWith(dependencyPanel(openRecord));
  const s=engine.state;
  const preview=account.role==="admin"&&!!previewWorkspace;
- $("status").replaceChildren(make("strong",{},account.username+" · "+(preview?"Student view preview · read only":account.role)),make("div",{class:"small"},statusMessage+" · "+s.queue.length+" queued · "+s.conflicts.length+" conflicts"));
+ $("status").replaceChildren(make("strong",{},account.username+" · "+(preview?"Student view preview · read only":roleName(account)+(account.role==="lead"?" · "+scopeTitle():""))),make("div",{class:"small"},statusMessage+" · "+s.queue.length+" queued · "+s.conflicts.length+" conflicts"));
  $("sync-now").disabled=busy||!s.token;$("sync-now").textContent=busy?"Syncing…":"Sync now";
  $("lock").textContent=s.token?"Sign out":"Sign in again";
  const nav=$("nav");nav.replaceChildren();
@@ -148,18 +154,18 @@ function render(){
  const previewBar=$("preview-bar");previewBar.replaceChildren();
  if(account.role==="admin"){
   if(preview)previewBar.append(btn("Return to Admin",()=>{previewWorkspace="";filters=savedAdminFilters||{season:"",workspace:"",project:""};savedAdminFilters=null;view="task";render();},"primary"));
-  else{const select=choose([["","Preview student view"],...active("workspace").map(w=>[w.id,w.title])],"",{"aria-label":"Preview Student View"});select.addEventListener("change",()=>{if(!select.value)return;savedAdminFilters={...filters};previewWorkspace=select.value;filters={season:byId(records(),previewWorkspace)?.seasonId||"",workspace:previewWorkspace,project:""};view="task";render();});previewBar.append(select);}
+  else{const select=choose([["","Preview student view"],...customViews.map(v=>["view:"+v.id,v.name]),...previewAccounts.filter(a=>a.role==="lead"&&a.active&&!a.viewId&&a.workspaceIds.length>1).map(a=>["account:"+a.username,"Student: "+a.username]),...active("workspace").map(w=>[w.id,w.title])],"",{"aria-label":"Preview Student View"});select.addEventListener("change",()=>{if(!select.value)return;savedAdminFilters={...filters};previewWorkspace=select.value;filters={season:byId(records(),previewWorkspace)?.seasonId||"",workspace:previewWorkspace.startsWith("view:")||previewWorkspace.startsWith("account:")?"":previewWorkspace,project:""};view="task";render();});previewBar.append(select);}
  }
- if(preview)fs.append(make("p",{class:"warning"},"Read-only student preview · "+title(previewWorkspace)));
+ if(preview)fs.append(make("p",{class:"warning"},"Read-only student preview · "+scopeTitle()));
 
  const seasons=active("season");if(filters.season&&!seasons.some(x=>x.id===filters.season))filters.season="";if(seasons.length===1&&!filters.season)filters.season=seasons[0].id;
- const ws=active("workspace").filter(r=>!filters.season||r.seasonId===filters.season),ps=active("project").filter(r=>!filters.season||r.seasonId===filters.season);
- if(filters.workspace&&ws.length&&!ws.some(x=>x.id===filters.workspace))filters.workspace=account.role==="lead"?account.workspaceId:preview?previewWorkspace:"";
+ const scope=scopeIds(),ws=active("workspace").filter(r=>(!filters.season||r.seasonId===filters.season)&&(scope===null||scope.includes(r.id))),ps=active("project").filter(r=>(!filters.season||r.seasonId===filters.season)&&(scope===null||records().some(w=>WORK.includes(w.kind)&&w.status!=="archived"&&w.projectId===r.id&&scope.includes(w.workspaceId))));
+ if(filters.workspace&&records().length&&!ws.some(x=>x.id===filters.workspace))filters.workspace=scope?.length===1&&ws.some(w=>w.id===scope[0])?scope[0]:"";
  if(filters.project&&!ps.some(x=>x.id===filters.project))filters.project="";
  for(const [name,key,items]of [["Season","season",seasons],["Workspace","workspace",ws],["Project","project",ps]]){
   if(key==="season"&&seasons.length===1)continue;
-  const select=choose([["","All "+name.toLowerCase()+"s"],...items.map(x=>[x.id,x.title])],filters[key],{"aria-label":name});
-  select.addEventListener("change",()=>{filters[key]=select.value;if(key==="season"){filters.workspace=preview?previewWorkspace:account.role==="lead"?account.workspaceId:"";filters.project="";}timelineOffset=0;render();});fs.append(field(name,select));
+  const select=choose([["",key==="workspace"&&scope!==null?"All assigned workspaces":"All "+name.toLowerCase()+"s"],...items.map(x=>[x.id,x.title])],filters[key],{"aria-label":name});
+  select.addEventListener("change",()=>{filters[key]=select.value;if(key==="season"){filters.workspace=scope?.length===1?scope[0]:"";filters.project="";}timelineOffset=0;render();});fs.append(field(name,select));
  }
  fs.hidden=view==="admin";
  const content=$("content");content.replaceChildren();
@@ -169,7 +175,7 @@ function render(){
  if(view==="admin"&&!preview&&account.role!=="lead"){content.append(adminPage());return;}
  if(view==="timeline"){content.append(timeline());return;}
  const kind="task";
- const top=make("div",{class:"row"},make("h2",{},(labelMap[kind]||kindLabel[kind])),btn("+ New "+kindLabel[kind],()=>editor(null,kind),"primary",!engine.state.epoch||!!previewWorkspace));
+ const top=make("div",{class:"row"},make("h2",{},(labelMap[kind]||kindLabel[kind])),btn("+ New "+kindLabel[kind],()=>editor(null,kind),"primary",!engine.state.epoch||!!previewWorkspace||account.role==="lead"&&!accountWorkspaceIds(account).length));
  content.append(top);
  const list=visible(kind);
  if(kind==="task"){
@@ -272,7 +278,7 @@ function reasonPrompt(name,callback){
 }
 function editor(existing,kind){
  if(previewWorkspace){say("Read-only student preview. Return to Admin or sign in as a lead.");return;}
- const r=existing||{kind,seasonId:filters.season||active("season")[0]?.id||"",workspaceId:account.role==="lead"?account.workspaceId:filters.workspace,projectId:filters.project,priority:"Should",phase:"before",checklist:[],links:[],traceIds:[]};
+ const r=existing||{kind,seasonId:filters.season||active("season")[0]?.id||"",workspaceId:filters.workspace||(account.role==="lead"&&accountWorkspaceIds(account).length===1?accountWorkspaceIds(account)[0]:""),projectId:filters.project,priority:"Should",phase:"before",checklist:[],links:[],traceIds:[]};
  const form=make("form",{class:"form-grid"}),fields={},advanced=make("details",{class:"full panel"},make("summary",{},"Advanced options")),advForm=make("div",{class:"form-grid"});
  advanced.append(advForm);
  const advancedKeys=new Set(["durationDays","milestone","resourceName","resourceReady","isIdea","revisionLabel","details","blocker","evidence","phase"]);
@@ -317,9 +323,9 @@ function editor(existing,kind){
  const fillSelect=(s,list,current,placeholder)=>{s.replaceChildren(make("option",{value:"",selected:!current},placeholder),...list.map(x=>make("option",{value:x.id,selected:x.id===current},x.title)));};
  function updateRefs(first=false){
   const sid=season.value||r.seasonId,selectedW=first?r.workspaceId:ws.value,selectedP=first?r.projectId:project.value,selectedR=first?r.recipientId:recipient.value;
-  const workspaces=active("workspace").filter(x=>x.seasonId===sid&&(account.role!=="lead"||x.id===account.workspaceId));
+  const workspaces=active("workspace").filter(x=>x.seasonId===sid&&(account.role!=="lead"||accountWorkspaceIds(account).includes(x.id)));
   fillSelect(ws,workspaces,selectedW,"Choose workspace");
-  if(account.role==="lead"){ws.value=account.workspaceId;ws.disabled=true;}
+  if(account.role==="lead"&&accountWorkspaceIds(account).length===1){ws.value=accountWorkspaceIds(account)[0];ws.disabled=true;}
   fillSelect(project,active("project").filter(x=>x.seasonId===sid),selectedP,"No project");
   fillSelect(recipient,active("workspace").filter(x=>x.seasonId===sid),selectedR,"Choose recipient");
   const work=records().filter(x=>WORK.includes(x.kind)&&x.seasonId===sid&&x.id!==r.id&&x.status!=="archived");
@@ -348,6 +354,36 @@ function editor(existing,kind){
  });
  openModal((existing?"Edit ":"New ")+kindLabel[kind],form);
 }
+async function loadViews(){customViews=(await request("/api/views")).views;return customViews;}
+function customViewEditor(existing,onSaved){
+ const name=make("input",{value:existing?.name||"",maxlength:80,"aria-label":"View name"}),list=make("div",{class:"link-picker"});
+ const picked=new Set(existing?.workspaceIds||[]);
+ for(const w of active("workspace"))list.append(make("label",{},make("input",{type:"checkbox",value:w.id,checked:picked.has(w.id)}),w.title));
+ const body=make("div",{},field("View name",name),text("Choose the workspaces this student view can manage."),list,
+ btn("Save view",async()=>{try{await request("/api/views","POST",{id:existing?.id,name:name.value.trim(),workspaceIds:[...list.querySelectorAll("input:checked")].map(x=>x.value)});await loadViews();closeModal();onSaved();render();}catch(e){say(e.message);}},"primary"),btn("Cancel",closeModal));
+ openModal(existing?"Edit custom view":"New custom view",body);
+}
+function accountEditor(existing,onSaved){
+ const user=make("input",{value:existing?.username||"",placeholder:"fictional-lead",autocomplete:"off",disabled:!!existing,"aria-label":"Fictional alias"});
+ const password=make("input",{type:"password",placeholder:"12 or more characters",autocomplete:"new-password","aria-label":"Password"});
+ const type=choose([["student","Student"],["mentor","Mentor"]],existing&&existing.role!=="lead"?"mentor":"student",{"aria-label":"Account type"});
+ const admin=make("input",{type:"checkbox",checked:existing?.role==="admin","aria-label":"Admin permission"});
+ const assignment=choose([["","Choose workspaces directly"],...customViews.map(v=>["view:"+v.id,v.name])],existing?.viewId?"view:"+existing.viewId:"",{"aria-label":"View preset"});
+ const workspaces=make("div",{class:"link-picker account-workspaces"});
+ const initial=new Set(existing?accountWorkspaceIds(existing):[]);
+ for(const w of active("workspace"))workspaces.append(make("label",{},make("input",{type:"checkbox",value:w.id,checked:initial.has(w.id)}),w.title));
+ function chosen(){return [...workspaces.querySelectorAll("input:checked")].map(x=>x.value);}
+ function selectPreset(){const v=viewOf(assignment.value);if(v)for(const c of workspaces.querySelectorAll("input"))c.checked=v.workspaceIds.includes(c.value);}
+ assignment.addEventListener("change",selectPreset);
+ workspaces.addEventListener("change",()=>{const v=viewOf(assignment.value),ids=chosen();if(v&&(ids.length!==v.workspaceIds.length||ids.some(w=>!v.workspaceIds.includes(w))))assignment.value="";});
+ const adminField=field("Admin permission",admin),viewField=make("div",{class:"full"},field("Optional view preset",assignment),make("h3",{},"Assigned workspaces"),make("p",{class:"small"},"Check one or more. Editing a preset selection saves a custom scope for this account."),workspaces);
+ function show(){adminField.hidden=type.value!=="mentor";viewField.hidden=type.value!=="student";if(type.value!=="mentor")admin.checked=false;}
+ type.addEventListener("change",show);show();
+ const body=make("div",{class:"form-grid"},field("Fictional alias",user),existing?null:field("Password",password),field("Account type",type),adminField,viewField,
+ make("p",{class:"full small"},"Students manage checked workspaces. Mentors review and approve. Only designated mentors need Admin permission."),
+ make("div",{class:"full"},btn(existing?"Save account":"Create local account",async()=>{try{const role=type.value==="student"?"lead":admin.checked?"admin":"mentor",preset=viewOf(assignment.value),ids=chosen();if(role==="lead"&&!ids.length)throw Error("Choose at least one workspace");await request(existing?"/api/accounts/edit":"/api/accounts","POST",{username:user.value.trim().toLowerCase(),password:password.value,role,viewId:role==="lead"&&preset?preset.id:"",workspaceIds:role==="lead"?ids:[]});password.value="";closeModal();say("Account saved on Hub");await onSaved();render();}catch(e){say(e.message);}},"primary"),btn("Cancel",closeModal)));
+ openModal(existing?"Edit account":"New account",body);
+}
 function adminPage(){
  const wrap=make("div",{},make("h2",{},"Settings"));
  const legacy=make("details",{class:"panel"},make("summary",{},"Advanced / older records"),text("Previously created requirements, decisions, handoffs, gates, evidence and meetings remain available here. Linked prerequisites are also accessible from task detail."));
@@ -361,13 +397,38 @@ function adminPage(){
  wrap.append(reset);
 
  wrap.append(box("Configure season, subteams and projects",...["season","workspace","project"].map(kind=>make("section",{},make("div",{class:"row"},make("h3",{},kindLabel[kind]),btn("+ Add "+kindLabel[kind],()=>editor(null,kind),"primary",!engine.state.epoch||!!previewWorkspace)),...active(kind).map(recordCard)))));
- const accounts=make("div",{},text("Accounts are fictional aliases. Mentor/Admin can approve; lead can edit assigned workspace. Never use real student identities."));
+ const viewsList=make("div"),accounts=make("div");
+ function showViews(){
+  viewsList.replaceChildren(...customViews.map(v=>make("div",{class:"row panel"},make("div",{},make("strong",{},v.name),make("p",{class:"small"},v.workspaceIds.map(title).join(" · "))),btn("Edit view",()=>customViewEditor(v,()=>{showViews();accountsLoad();})),btn("Delete view",async()=>{if(!confirm("Delete this unused view?"))return;try{await request("/api/views/delete","POST",{id:v.id});await loadViews();showViews();accountsLoad();}catch(e){say(e.message);}},"danger"))));
+  if(!customViews.length)viewsList.append(text("No custom views yet."));
+ }
  async function accountsLoad(){
-  try{const data=await request("/api/accounts");accounts.replaceChildren(...data.accounts.map(a=>make("div",{class:"row"},chip(a.username),text(a.role+" · "+title(a.workspaceId)+(a.active?"":" · Disabled")),a.active&&a.username!==account.username?btn("Disable",()=>{if(confirm("Disable this local account?"))request("/api/accounts/disable","POST",{username:a.username}).then(accountsLoad).catch(e=>say(e.message));},"danger"):null)));}
+  try{const data=await request("/api/accounts");previewAccounts=data.accounts;accounts.replaceChildren(...data.accounts.map(a=>make("div",{class:"row panel"},make("div",{},make("strong",{},a.username),make("p",{class:"small"},roleName(a)+(a.role==="lead"?" · "+(a.viewName?a.viewName+" · "+a.workspaceIds.map(title).join(", "):a.workspaceIds.map(title).join(", ")):"")+(a.active?"":" · Disabled"))),btn("Edit account",()=>accountEditor(a,accountsLoad)),a.active&&a.username!==account.username?btn("Disable",()=>{if(confirm("Disable this local account?"))request("/api/accounts/disable","POST",{username:a.username}).then(accountsLoad).catch(e=>say(e.message));},"danger"):null)));}
   catch(e){accounts.replaceChildren(text(e.message));}
  }
- const user=make("input",{placeholder:"fictional-lead",autocomplete:"off"}),password=make("input",{type:"password",placeholder:"12 or more characters",autocomplete:"new-password"}),role=choose([["lead","Student lead"],["mentor","Mentor"],["admin","Admin"]],"lead"),ws=choose([["","Choose workspace"],...active("workspace").map(x=>[x.id,x.title])],"");
- wrap.append(box("Local accounts",accounts,btn("Load accounts",accountsLoad),make("div",{class:"form-grid"},field("Fictional alias",user),field("Password",password),field("Role",role),field("Assigned workspace for lead",ws)),btn("Create local account",async()=>{try{await request("/api/accounts","POST",{username:user.value.trim().toLowerCase(),password:password.value,role:role.value,workspaceId:ws.value});password.value="";say("Account created on Hub");accountsLoad();}catch(e){say(e.message);}},"primary")));
+ const viewSection=box("Custom views",text("Group selected workspaces into one reusable student view. Changes apply to every account assigned to that view."),viewsList,btn("+ New view",()=>customViewEditor(null,()=>{showViews();accountsLoad();}),"primary"));
+ const accountSection=box("Local accounts",text("Use fictional aliases. Choose Student or Mentor; only designated mentors need Admin permission."),accounts,btn("+ New account",()=>accountEditor(null,accountsLoad),"primary"));
+ wrap.insertBefore(viewSection,wrap.children[1]||null);wrap.insertBefore(accountSection,wrap.children[2]||null);
+ loadViews().then(showViews).catch(e=>say(e.message));accountsLoad();
+ const audit=make("details",{class:"panel"},make("summary",{},"User Audit"),text("Read-only task activity and permission changes. No passwords, tokens, attendance or personal tracking."));
+ const auditFilter=choose([["","All users"]],"",{"aria-label":"Audit user"}),auditRows=make("div"),auditAccount=make("p",{class:"small"}),more=btn("Load more",()=>auditLoad(true));
+ let nextOffset=null,loaded=false;
+ async function auditLoad(append=false){
+  try{
+   const user=auditFilter.value,offset=append?nextOffset||0:0;
+   const data=await request("/api/audit?user="+encodeURIComponent(user)+"&offset="+offset);
+   auditFilter.replaceChildren(make("option",{value:"",selected:!user},"All users"),...data.accounts.map(a=>make("option",{value:a.username,selected:a.username===user},a.username)));
+   const selected=data.accounts.find(a=>a.username===user);auditAccount.textContent=selected?roleName(selected)+(selected.role==="lead"?" · "+(selected.viewName?selected.viewName+" · ":"")+selected.workspaceIds.map(title).join(", "):""):"Select a user to inspect current account scope.";
+   const rows=data.items.map(e=>make("div",{class:"audit-row"},make("strong",{},e.action+" · "+e.actor),make("p",{class:"small"},e.stamp+" · "+(e.source==="config"?"Permission / configuration":"Task activity")),make("p",{},e.summary+(e.source==="config"?" · "+e.target:""))));
+   if(append)auditRows.append(...rows);else auditRows.replaceChildren(...rows);
+   if(!data.items.length&&!append)auditRows.append(text("No activity yet."));
+   nextOffset=data.nextOffset;more.hidden=nextOffset===null;loaded=true;
+  }catch(e){say(e.message);}
+ }
+ more.hidden=true;auditFilter.addEventListener("change",()=>auditLoad());audit.addEventListener("toggle",()=>{if(audit.open&&!loaded)auditLoad();});
+ audit.append(field("Filter by user",auditFilter),auditAccount,btn("Refresh audit",()=>auditLoad()),auditRows,more);
+ wrap.insertBefore(audit,wrap.children[3]||null);
+
  const upload=make("input",{type:"file",accept:".json,application/json"}),confirmation=make("input",{placeholder:"Type REPLACE TEST DATA"});
  wrap.append(box("Backup and restore",text("Hub backup excludes account passwords and session tokens. Restore replaces the test dataset and forces prior approvals back to review. Other devices' old queued operations become conflicts."),
   btn("Export Hub JSON",async()=>{try{download("JiggaPlan-Hub-backup.json",await request("/api/export"));}catch(e){say(e.message);}},"primary"),
