@@ -5,6 +5,7 @@ on:
       - '.github/workflows/publish-beta1-container.yml'
     branches: [main]
   workflow_dispatch:
+
 permissions:
   contents: read
   packages: write
@@ -63,7 +64,7 @@ jobs:
           echo "::add-mask::$token"
           curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:8787/api/me | jq -e '.account.username=="coach"' >/dev/null
           docker rm -f plan-test >/dev/null
-          test -s "$RUNNER_TEMP/plan-data/jiggaplan.sqlite"
+          sudo test -s "$RUNNER_TEMP/plan-data/jiggaplan.sqlite"
           start
           token="$(login)"
           echo "::add-mask::$token"
