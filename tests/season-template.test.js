@@ -59,7 +59,11 @@ test("96-task dated season template: preview, fresh IDs, all dependency remaps, 
    if(c.kind==="task")assert.equal(canEdit(student,c),false);
    assert.ok(store.history(c.id).every(h=>h.action==="template-create"&&h.actor===coach.username));
   }
-  assert.ok(store.userAudit(admin).items.some(i=>i.action==="season-template-create"&&i.target===result.seasonId));
+  // A fast runner can timestamp more than 50 task creates in the same
+  // millisecond; the paginated configuration audit still must contain the event.
+  let foundAudit=false,offset=0;
+  do{const page=store.userAudit(admin,{offset});foundAudit||=page.items.some(i=>i.action==="season-template-create"&&i.target===result.seasonId);offset=page.nextOffset;}while(offset!==null&&!foundAudit);
+  assert.ok(foundAudit,"template creation is present in paginated user audit");
   assert.deepEqual(store.createSeasonTemplate(coach,{...data,previewToken:preview.previewToken,confirm:"CREATE NEW SEASON"}),result);
   assert.equal(store.records().length,all.length);assert.equal(store.cursor(),cursor+fresh.length);
   assert.throws(()=>store.previewSeasonTemplate(coach,data),status(409));

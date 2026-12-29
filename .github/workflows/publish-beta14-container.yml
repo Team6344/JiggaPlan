@@ -19,6 +19,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      # Exercise paginated audit on fast CI runners (same-millisecond events).
       - name: Verify source and build AMD64 container
         shell: bash
         run: |
