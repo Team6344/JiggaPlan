@@ -11,6 +11,16 @@ const files={"/":"index.html","/index.html":"index.html","/app.js":"app.js","/al
 const mime={".html":"text/html; charset=UTF-8",".js":"text/javascript; charset=UTF-8",".css":"text/css; charset=UTF-8",".webmanifest":"application/manifest+json",".png":"image/png",".txt":"text/plain; charset=UTF-8",".md":"text/plain; charset=UTF-8"};
 const originNative="http://appassets.androidplatform.net";
 const originNativeSecure="https://appassets.androidplatform.net";
+// Authenticated JSON actions may wait on an upload before they enter a Store
+// transaction. Revalidate the session after the body has fully arrived.
+const bodyLimits=new Map([
+ ["/api/alerts",64*1024],["/api/op",64*1024],["/api/bulk-tasks",64*1024],
+ ["/api/accounts",64*1024],["/api/accounts/edit",64*1024],["/api/attachment-storage",64*1024],
+ ["/api/views",64*1024],["/api/views/delete",64*1024],["/api/accounts/password",64*1024],
+ ["/api/accounts/disable",64*1024],["/api/templates/export",64*1024],
+ ["/api/templates/preview",6*1024*1024],["/api/templates/create",6*1024*1024],
+ ["/api/reset-sample",64*1024],["/api/restore",25*1024*1024]
+]);
 function hostAllowed(value,extra=[]){
  if(!value)return false;
  let hostname;try{hostname=new URL("http://"+value).hostname.toLowerCase();}catch{return false;}
@@ -20,7 +30,7 @@ function hostAllowed(value,extra=[]){
 }
 async function readJson(req,max=64*1024){
  const chunks=[];let n=0;for await(const c of req){n+=c.length;if(n>max)throw new StoreError("Request too large",413);chunks.push(c);}
- try{return JSON.parse(Buffer.concat(chunks).toString("utf8"));}catch{throw new StoreError("Invalid JSON",400);}
+ try{const data=JSON.parse(Buffer.concat(chunks).toString("utf8"));if(!data||typeof data!=="object"||Array.isArray(data))throw Error();return data;}catch{throw new StoreError("Invalid JSON",400);}
 }
 const json=(res,status,data)=>{res.writeHead(status,{"Content-Type":"application/json; charset=UTF-8","Cache-Control":"no-store"});res.end(JSON.stringify(data));};
 export function makeServer(store,{hosts=[]}={}){
@@ -30,7 +40,7 @@ export function makeServer(store,{hosts=[]}={}){
   if(!hostAllowed(req.headers.host,hosts))return json(res,400,{error:"Hub host not authorized; add trusted hostname to JIGGAPLAN_ALLOWED_HOSTS"});
   let url;try{url=new URL(req.url,"http://localhost");}catch{return json(res,400,{error:"Invalid path"});}
   const path=url.pathname,method=req.method;
-  if(path==="/health")return json(res,200,{status:"ok",version:"0.0.1-beta.14"});
+  if(path==="/health")return json(res,200,{status:"ok",version:"0.0.1-beta.15"});
   if(path.startsWith("/api/")){
    const supplied=req.headers.origin;
    const native=supplied===originNative||supplied===originNativeSecure;
@@ -48,18 +58,23 @@ export function makeServer(store,{hosts=[]}={}){
      try{const data=store.authenticate(b.username,b.password);failed.delete(key);return json(res,200,data);}
      catch(e){failed.set(key,old&&time-old.at<60000?{at:old.at,n:old.n+1}:{at:time,n:1});throw e;}
     }
-    const actor=store.session(token);
+    let actor=store.session(token),body;
+    if(method==="POST"&&bodyLimits.has(path)){
+     if(path==="/api/attachment-storage")attachmentStorage.admin(actor);
+     body=await readJson(req,bodyLimits.get(path));
+     actor=store.session(token);
+    }
     if(path==="/api/logout"&&method==="POST"){store.logout(token);return json(res,200,{ok:true});}
     if(path==="/api/me"&&method==="GET")return json(res,200,{account:actor,epoch:store.epoch(),ownership:{...store.ownership(actor),attachments:1}});
     if(path==="/api/alerts"&&method==="GET")return json(res,200,store.alerts(actor));
-    if(path==="/api/alerts"&&method==="POST")return json(res,200,store.alerts(actor,await readJson(req)));
+    if(path==="/api/alerts"&&method==="POST")return json(res,200,store.alerts(actor,body));
     if(path==="/api/pull"&&method==="GET")return json(res,200,store.pull(Number(url.searchParams.get("after")||0),url.searchParams.get("epoch")));
-    if(path==="/api/op"&&method==="POST"){const result=store.operate(actor,await readJson(req));return json(res,200,result);}
-    if(path==="/api/bulk-tasks"&&method==="POST")return json(res,200,store.bulkTasks(actor,await readJson(req)));
+    if(path==="/api/op"&&method==="POST"){const result=store.operate(actor,body);return json(res,200,result);}
+    if(path==="/api/bulk-tasks"&&method==="POST")return json(res,200,store.bulkTasks(actor,body));
     if(path==="/api/history"&&method==="GET")return json(res,200,{events:store.history(url.searchParams.get("id"))});
     if(path==="/api/accounts"&&method==="GET")return json(res,200,{accounts:store.listAccounts(actor)});
-    if(path==="/api/accounts"&&method==="POST")return json(res,201,{account:store.createAccount(actor,await readJson(req))});
-    if(path==="/api/accounts/edit"&&method==="POST")return json(res,200,{account:store.editAccount(actor,await readJson(req))});
+    if(path==="/api/accounts"&&method==="POST")return json(res,201,{account:store.createAccount(actor,body)});
+    if(path==="/api/accounts/edit"&&method==="POST")return json(res,200,{account:store.editAccount(actor,body)});
     if(path.startsWith("/api/task-attachments")){
      const q=url.searchParams,context={recordId:q.get("recordId"),epoch:q.get("epoch"),rev:Number(q.get("rev"))};
      if(path==="/api/task-attachments"&&method==="GET")return json(res,200,taskAttachments.list(token,context));
@@ -77,19 +92,19 @@ export function makeServer(store,{hosts=[]}={}){
      if(path==="/api/task-attachments/remove"&&method==="POST")return json(res,200,taskAttachments.remove(token,context,q.get("id")));
     }
     if(path==="/api/attachment-storage"&&method==="GET")return json(res,200,attachmentStorage.status(actor));
-    if(path==="/api/attachment-storage"&&method==="POST"){attachmentStorage.admin(actor);return json(res,200,attachmentStorage.update(actor,await readJson(req)));}
+    if(path==="/api/attachment-storage"&&method==="POST"){attachmentStorage.admin(actor);return json(res,200,attachmentStorage.update(actor,body));}
     if(path==="/api/audit"&&method==="GET")return json(res,200,store.userAudit(actor,{user:url.searchParams.get("user")||"",offset:Number(url.searchParams.get("offset")||0)}));
     if(path==="/api/views"&&method==="GET")return json(res,200,{views:store.listViews(actor)});
-    if(path==="/api/views"&&method==="POST")return json(res,200,{view:store.saveView(actor,await readJson(req))});
-    if(path==="/api/views/delete"&&method==="POST"){store.deleteView(actor,(await readJson(req)).id);return json(res,200,{ok:true});}
-    if(path==="/api/accounts/password"&&method==="POST")return json(res,200,store.resetPassword(actor,await readJson(req)));
-    if(path==="/api/accounts/disable"&&method==="POST"){store.disableAccount(actor,(await readJson(req)).username);return json(res,200,{ok:true});}
-    if(path==="/api/templates/export"&&method==="POST")return json(res,200,store.exportSeasonTemplate(actor,await readJson(req)));
-    if(path==="/api/templates/preview"&&method==="POST")return json(res,200,store.previewSeasonTemplate(actor,await readJson(req,6*1024*1024)));
-    if(path==="/api/templates/create"&&method==="POST")return json(res,201,store.createSeasonTemplate(actor,await readJson(req,6*1024*1024)));
+    if(path==="/api/views"&&method==="POST")return json(res,200,{view:store.saveView(actor,body)});
+    if(path==="/api/views/delete"&&method==="POST"){store.deleteView(actor,(body).id);return json(res,200,{ok:true});}
+    if(path==="/api/accounts/password"&&method==="POST")return json(res,200,store.resetPassword(actor,body));
+    if(path==="/api/accounts/disable"&&method==="POST"){store.disableAccount(actor,(body).username);return json(res,200,{ok:true});}
+    if(path==="/api/templates/export"&&method==="POST")return json(res,200,store.exportSeasonTemplate(actor,body));
+    if(path==="/api/templates/preview"&&method==="POST")return json(res,200,store.previewSeasonTemplate(actor,body));
+    if(path==="/api/templates/create"&&method==="POST")return json(res,201,store.createSeasonTemplate(actor,body));
     if(path==="/api/export"&&method==="GET")return json(res,200,store.export(actor));
-    if(path==="/api/reset-sample"&&method==="POST")return json(res,200,store.resetSample(actor,await readJson(req)));
-    if(path==="/api/restore"&&method==="POST"){const b=await readJson(req,25*1024*1024);return json(res,200,store.restore(actor,b.backup,b.confirm));}
+    if(path==="/api/reset-sample"&&method==="POST")return json(res,200,store.resetSample(actor,body));
+    if(path==="/api/restore"&&method==="POST"){const b=body;return json(res,200,store.restore(actor,b.backup,b.confirm));}
     return json(res,404,{error:"Unknown API endpoint"});
    }catch(e){const status=e instanceof StoreError?e.status:500;return json(res,status,{error:status===500?"Hub could not complete request":e.message});}
   }

@@ -1,6 +1,8 @@
 # Unraid home lab installation (x86-64)
 
-**Current Beta 14:** [upgrade guide](UPGRADE-BETA14.md), [local security and full backup/restore](LOCAL-SECURITY.md), [fresh-install XML](../unraid/JiggaPlan-Lab-Beta14.xml). No reset.
+**Current Lab Beta 15 (1.0 release candidate):** [upgrade guide](UPGRADE-BETA15.md), [local security and full backup/restore](LOCAL-SECURITY.md), [fresh-install XML](../unraid/JiggaPlan-Lab-Beta15.xml). No reset.
+
+**Beta 14:** [previous upgrade guide](UPGRADE-BETA14.md), [previous XML](../unraid/JiggaPlan-Lab-Beta14.xml).
 
 **Beta 6:** [stable sync upgrade guide](UPGRADE-BETA6.md); no reset. Fresh-install [XML](../unraid/JiggaPlan-Lab-Beta6.xml).
 
@@ -23,7 +25,7 @@ JiggaPlan Lab is **not** a school deployment. Use fictional data and a unique pa
    chmod 700 /mnt/user/appdata/jiggaplan
    ```
    Only apply these permissions to this dedicated folder, not your whole appdata share. If you already have a JiggaPlan database, stop the old container and back it up before reusing its folder; do not overwrite it. The image runs as the non-root Node user (UID/GID 1000).
-2. In **Docker → Add Container**, enter the name `JiggaPlan-Lab`, Repository `ghcr.io/team6344/jiggaplan:0.0.1-beta.14`, Network Type `Bridge` and leave Privileged off.
+2. In **Docker → Add Container**, enter the name `JiggaPlan-Lab`, Repository `ghcr.io/team6344/jiggaplan:0.0.1-beta.15`, Network Type `Bridge` and leave Privileged off.
 3. Add these port/path/variable mappings using **Add another Path, Port, Variable…**:
 
    | Type | Name / container target | Value |
@@ -36,20 +38,20 @@ JiggaPlan Lab is **not** a school deployment. Use fictional data and a unique pa
    | Variable (optional) | JIGGAPLAN_ALLOWED_HOSTS | Your trusted hostname(s), comma-separated, without scheme or port |
 
    Private IPv4 addresses work without the optional hostname variable. Optional extra parameters: `--cap-drop=ALL --security-opt=no-new-privileges --read-only --tmpfs /tmp`. In Advanced View, set WebUI to `http://[IP]:[PORT:8787]/`.
-4. Apply. When the container starts, go to `http://YOUR_UNRAID_PRIVATE_IP:8787/` from your trusted home LAN (substitute the host port you chose). For a new Beta 14 installation log in as **admin** with the password above. An upgraded installation keeps its original alias and password (often legacy **coach**, with Admin role). Open Settings > Local accounts to provision group accounts with unique passwords. If it will not start, check logs and `/data` permission ownership. The password initializes only on an empty database.
+4. Apply. When the container starts, go to `http://YOUR_UNRAID_PRIVATE_IP:8787/` from your trusted home LAN (substitute the host port you chose). For a new Beta 15 installation log in as **admin** with the password above. An upgraded installation keeps its original alias and password (often legacy **coach**, with Admin role). Open Settings > Local accounts to provision group accounts with unique passwords. If it will not start, check logs and `/data` permission ownership. The password initializes only on an empty database.
 
 ## Optional template
 
-The provided [JiggaPlan-Lab-Beta14.xml](../unraid/JiggaPlan-Lab-Beta14.xml) defines the same settings. Unraid stores user templates under `/boot/config/plugins/dockerMan/templates-user`. An advanced user may save the XML there under `my-JiggaPlan-Lab.xml` and look for it in Docker → Add Container → Template. Template recognition/import was not tested on an actual Unraid machine. If unavailable, use the GUI instructions above; do not install a third-party plugin just for this file.
+The provided [JiggaPlan-Lab-Beta15.xml](../unraid/JiggaPlan-Lab-Beta15.xml) defines the same settings. Unraid stores user templates under `/boot/config/plugins/dockerMan/templates-user`. An advanced user may save the XML there under `my-JiggaPlan-Lab.xml` and look for it in Docker → Add Container → Template. Template recognition/import was not tested on an actual Unraid machine. If unavailable, use the GUI instructions above; do not install a third-party plugin just for this file.
 
 The template's password field is blank; set it before installing. Treat the saved template as sensitive because Unraid may store environment variables in its template XML.
 
 ## Data, connectivity and troubleshooting
 
-- Keep `/data` mapped to the dedicated appdata directory, not the Docker writable layer. Review file quota and storage usage in Admin Settings.  Export backups via Admin and back up your dedicated appdata folder when the container is stopped. Update/recreate the container only with the same persistent folder.
+- Keep `/data` mapped to the dedicated appdata directory, not the Docker writable layer. Review file quota and storage usage in Admin Settings. Actual attachments are stored under `/data/attachments`; portable planning JSON does not contain file bytes. Export planning backups via Admin and back up your dedicated appdata folder when the container is stopped. Update/recreate the container only with the same persistent folder.
 - Use the private LAN address of the Unraid server, not an arbitrary hostname. A trusted hostname must be listed in the optional variable.
 - On Android enter the same private Hub URL with the selected port. Browser offline cache on a LAN client requires trusted HTTPS; see the [network guidance](NETWORK-AND-OFFLINE.md).
-- Image status/build: [GitHub Actions](https://github.com/Team6344/JiggaPlan/actions). Release: [Lab Beta 14](https://github.com/Team6344/JiggaPlan/releases/tag/v0.0.1-beta.14).
+- Image status/build: [GitHub Actions](https://github.com/Team6344/JiggaPlan/actions). Release: [Lab Beta 15](https://github.com/Team6344/JiggaPlan/releases/tag/v0.0.1-beta.15).
 - Official Unraid guide: [Managing & customizing containers](https://docs.unraid.net/unraid-os/using-unraid-to/run-docker-containers/managing-and-customizing-containers/).
 
 The version-specific image is built and verified on an AMD64 GitHub Actions runner. Consult that release's verification summary for the exact immutable digest. No runtime network service is required beyond your own local Hub. Physical Unraid and trusted TLS validation remain the operator's responsibility.

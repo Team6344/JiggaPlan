@@ -2,7 +2,7 @@
 
 ## Scope and safe defaults
 
-Beta 1 is for a trusted home test with fictional records. It is **not audited
+Beta 15, the 1.0 release candidate, is for a trusted home test with fictional records. It is **not audited
 for school use**. The container listens on port 8787 and is published to
 127.0.0.1 by default. Change JIGGAPLAN_BIND to a private host LAN interface for
 testing with another device. Never port-forward it or publish it directly.
@@ -39,10 +39,8 @@ install certificates or create a proxy.
   cached data without a network connection. Private HTTP LAN addresses are
   accepted for this home-only test; HTTPS uses normal Android certificate
   validation. No notification/background transport, Bluetooth or Google Apps.
-- Foreground sync attempts on saved edits, reconnect, every 15 seconds and
-  manual Sync now. Connection failures retain edits locally. One unresolved
-  pending operation per record is allowed; sync or review it before editing
-  that record again. Other records remain independently editable.
+- Foreground sync attempts on saved edits, reconnect, every 15 seconds in planning views (not Settings/Planning) and
+  manual Sync now. Connection failures retain edits locally. Ordinary operations permit one unresolved pending action per record; ordered checklist edits may queue together. Sync or review before making a dependent action. Other records remain independently editable.
 - Each operation has an immutable ID, current Hub epoch and base revision.
   Hub serializes changes in SQLite with full synchronous durability, records
   the result for duplicate IDs, and returns authoritative revision. Local cache,
@@ -51,9 +49,10 @@ install certificates or create a proxy.
   since cursor; first load/new epoch gets full snapshot. Local queued changes
   are not green; an approved record whose dependency changes is stale.
 - Restore replaces test data on Hub and creates a new epoch. Each device must
-  pull anew; old queued operations become explicit conflicts. Prior approved
-  records return to submitted for fresh review. A local review-copy export
+  pull anew; old queued operations become explicit conflicts. Portable test-data restores return prior approvals to submitted for fresh review, while full staged appdata recovery preserves the snapshot's approval history but revokes sessions and changes the epoch. A local review-copy export
   is for human recovery, not automatic import or trusted evidence.
+- Actual attachments, bulk edits and template creation require connection. Alerts/read status synchronize per account; offline read acknowledgements queue for reconnect. File contents are never automatically cached; if a transfer fails, inspect the current task before retrying.
+- Use one active JiggaPlan tab/window per account per browser profile. Multiple simultaneous same-account tabs share browser storage and are not coordinated; independent physical clients are supported.
 - Sign out on shared test devices. Cached records/queue are retained for that
   account's later login; browser/Android local storage is **not encrypted by
   JiggaPlan**. Offline cached access is not fresh authentication. A browser

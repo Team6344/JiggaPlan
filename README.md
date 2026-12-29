@@ -1,82 +1,115 @@
-# ⚡ JiggaPlan — Lab Beta 14
+# ⚡ JiggaPlan
 
-**Yale Jiggawattz · FIRST Robotics Competition Team 6344**
+**Season planning for FIRST Robotics Competition teams.**  
+Built by Yale Jiggawattz · FRC Team 6344 · GPL-3.0-only
 
-A local-first planning experiment. Beta 14 keeps the simpler everyday workflow
-to four views: **Board**, **My Work**, **Timeline** and **Flow**. It is a home test with fictional data,
-not a school or competition production system.
+JiggaPlan gives students a simple place to see what's ready, do the work and
+record progress, while coaches can plan a season, manage dependencies and review
+work. It runs on your team's own local Hub, with an Android tablet app and a
+responsive browser interface. No hosted account service, ads, AI or required
+cloud subscription.
+
+> **Current release: Lab v0.0.1 Beta 15 (1.0 release candidate).** Use fictional
+> practice data on a trusted local network. Production 1.0.0 will be considered
+> after physical tablet acceptance and deployment/security review. The Lab APK
+> has a distinct orange LAB icon, name and package; do not install a Lab build
+> as if it were a released production app.
+
+## See it in action
+
+[**Screenshots and visual workflow**](docs/SCREENSHOTS.md) — role views,
+task lifecycle, Timeline, Flow, planning, and settings. The examples use
+fictional tasks, accounts and attachments.
+
+[![Coach board overview — fictional practice plan](docs/screenshots/01-coach-board.png)](docs/SCREENSHOTS.md)
+
+| View | What it does |
+| --- | --- |
+| Board | Waiting → Ready → In progress → Review → Done; pick **Next up** or open a task. |
+| My Work | Your tasks, eligible group work and unassigned work for your scope. |
+| Timeline | Planned dates, parallel work, prerequisites and schedule/resource warnings. |
+| Flow | Interactive dependency graph; focus, fit, pan, pinch and fullscreen. |
+
+All four views use the same task records and filters. Search by task name,
+choose the season, workspace and project, and open task details to see
+**Waiting on**, **Holding up**, acceptance criteria and checklist.
 
 ## Start here
 
-- **Shared alerts:** the local Hub records assignments, newly cleared prerequisites, approaching deadlines and overdue tasks. The same account receives the same notifications and read status on every synchronized device. An upgrade or scope/epoch change establishes a baseline; offline acknowledgements are queued. See [Hub alerts](docs/HUB-ALERTS.md).
-- **Task attachments:** explicit scoped PDF drawings, JPEG/PNG photos and TXT files; configurable 10 MiB/file and 1 GiB total defaults and usage/free-space checks. Actual bytes stay under private persistent `/data/attachments` and download on demand. Full stopped-volume backup is required for files. See [attachment storage](docs/ATTACHMENT-STORAGE.md).
-- **Season templates:** export a reusable planning-only season with date offsets, preview a new kickoff or first competition date, create a separate season with fresh IDs and no copied approvals/evidence. [Guide](docs/SEASON-TEMPLATES.md).
-- **Bulk task edits:** Coach/Admin can multi-select visible unfinished tasks, preview changes to dates, project or assignment, and commit atomically with revision validation. [Guide](docs/BULK-TASKS.md).
-- **LAB icon:** the Android test build has an orange LAB band on the launcher and a distinct JiggaPlan Lab label; no change to the package or signing identity.
-- **Evidence references:** add drawing/document/photo/other labels, references and revision to active work. References are text metadata; copy/select to open in your authorized document tool. No automatic retrieval of references, claims of physical proof, or automatic navigation. Actual uploaded files are a separate task attachment workflow. Existing text evidence remains; review is revision checked.
-- **Operational readiness:** Admin can reset active non-admin account passwords (all sessions revoked); host-only offline Admin recovery and full stopped-volume backups including account credentials (hashed), audit and permissions are documented in [local security & recovery](docs/LOCAL-SECURITY.md). This is still a home Lab candidate; secure school deployment requires physical testing and IT approval. Use trusted HTTPS on a private LAN; never expose the Hub publicly.
+1. Install the matching Hub image on your own server. See [Unraid](docs/UNRAID.md)
+   or [Docker and browser installation](docs/INSTALLATION.md).
+2. Open the app in a browser or install the matching signed Lab APK. Browser on
+   iPhone, desktop or tablet; Android bundles its app shell.
+3. Sign in as Admin; create your fictional practice season, Coach and Student
+   group accounts. A shared tablet normally signs into its workgroup account.
+4. Students start a Ready task, check off steps, then Complete or Submit for
+   review. Coaches review and approve where required. Sync edits before ending
+   a session.
 
+Already running the Lab? Follow [Beta 15 upgrade](docs/UPGRADE-BETA15.md).
+Back up the stopped appdata directory, keep the existing volume and account
+credentials, and upgrade Hub before the clients. Do not reset data.
 
-- **Local account passwords:** minimum 8 characters for Coach/Student, 12 for Admin; no mandatory character classes. Existing credentials unchanged; promotion to Admin requires a new Admin-strength password and revokes sessions. [Policy](docs/PASSWORD-POLICY.md).
+### Pick your guide
 
-- Three account types: Admin (accounts/permissions/system and emergency all work), Coach (all planning and formal review), Student (checked workspaces). Admin Settings supports standard group templates and individual credentials; no accounts provisioned automatically. New installations initialize **admin** with your configured password; existing aliases (including legacy coach-as-Admin) and credentials unchanged. Shared student group accounts identify the group in audit, not individual participation. New tasks default Workspace Team; select Unassigned explicitly if needed. Existing records and owners are untouched. Upgrade Hub first.
+| Role | Guide |
+| --- | --- |
+| Student / shared workgroup tablet | [One-page quick start](docs/STUDENT.md) · [Print PDF](docs/print/JiggaPlan-Student-Quick-Start.pdf) |
+| Coach / mentor | [Season planning and task review](docs/COACH.md) |
+| Admin / system operator | [Accounts, configuration and recovery](docs/ADMIN.md) |
+| Mentor training | [Coach/Admin onboarding](docs/ONBOARDING.md) · [Print PDF](docs/print/JiggaPlan-Coach-Admin-Onboarding.pdf) |
+| Everyone | [Practice workflow](docs/PRACTICE.md), [offline and sync](docs/NETWORK-AND-OFFLINE.md) |
 
-- Optional task ownership: assign an eligible local account or the workspace student team, or leave unassigned. Ownership does not grant access. My Work shows your own and eligible team tasks, unassigned work and scoped committed-task progress. A generic student preview never impersonates an individual. Assignment edits are revision-checked and audited; disabled or reassigned accounts require review. Existing tasks and assignments are unchanged. Upgrade the Hub first; older Hubs do not support assignments and queued assignments remain saved. Portable restores require personal assignment re-selection.
+## Key features
 
-- Compact Flow cards measure their actual wrapped content at the existing readable font sizes. Workspace accents stay consistent across Board, Timeline and Flow; labels and separate due/status warnings remain. An orange perimeter means offline/Hub unreachable; red means rejected edit/conflict, authentication, HTTP or protocol error (red takes precedence if both). A routine connecting/syncing poll does not cause a new error border. Reconnect and resolve conflicts to clear it.
+- **Workgroup accounts:** Admin handles local users, workspace scopes, custom
+  views and backups; Coach manages all planning and formal reviews; Student
+  manages work in checked workspaces. Group accounts audit the group, not
+  individual students. Admin preview is read-only.
+- **Reliable task lifecycle:** direct prerequisites, checklist progress,
+  explicit blocking reasons, revision-checked completion and Coach approval.
+  Changes to a prerequisite can invalidate a prior approval. No green for
+  unconfirmed offline work.
+- **Scoped ownership and alerts:** workspace team, eligible local account, or
+  unassigned. New assignment, unblocked and deadline alerts synchronize from
+  the Hub; read status is shared by the account across devices.
+- **Season templates:** export planning structure and choose kickoff or event
+  anchor to shift dates for a new season without overwriting the old one.
+- **Bulk task edits:** coaches can preview changes to due dates, assignments
+  and project, then commit a revision-checked batch atomically.
+- **Task evidence:** typed document/drawing/photo references and explicit
+  PDF, JPEG/PNG or TXT file transfers. Actual attachments are quota-controlled
+  on Hub storage, downloaded on demand and not automatically cached offline.
+- **Private local data:** SQLite Hub, local durable client queues and explicit
+  conflict review, stopped-volume backup and staged recovery.
 
-- Integrated suite-style header keeps logo, account/sync status and actions together where space permits. Flow supports real two-finger pinch zoom centered at the gesture midpoint, drag pan and both-axis Fit for focused or full graphs; fullscreen keeps a single compact control strip.
+JiggaPlan is your work planning board, not a replacement for the team's
+Google Calendar, school purchasing/requisition system, Pumble, or scouting
+and pit tools. Companion apps [JiggaScout](https://github.com/Team6344/JiggaScout)
+and [JiggaGrid](https://github.com/Team6344/Jiggawattz-Pit-Command) are separate.
 
-- Search task names across Board, Timeline and Flow, within your assigned view and current filters. Clear to restore all matches.
-- The compact header and filters free tablet screen space. Flow defaults to readable 100% zoom, with optional Fit, focus and fullscreen. From task detail use Show on Board or Show in Flow to locate its card.
+## Technical and operator references
 
-Beta 14 retains your last fully rendered scoped view while synchronization runs, keeps explicit filters even when an intermediate delta has no matches, and only redraws when displayed data or authority changes. A revoked scope is removed promptly; offline or queued work is not shown as freshly confirmed.
+- [Hub alerts](docs/HUB-ALERTS.md) · [attachments & limits](docs/ATTACHMENT-STORAGE.md)
+- [Season templates](docs/SEASON-TEMPLATES.md) · [bulk editing](docs/BULK-TASKS.md)
+- [Password policy](docs/PASSWORD-POLICY.md) · [security and recovery](docs/LOCAL-SECURITY.md)
+- [Data handling and deployment limits](docs/LIMITATIONS.md)
+- [Developer build and verification](docs/DEVELOPMENT.md)
+- [1.0 release acceptance checklist](docs/RELEASE-READINESS.md)
 
-- Open **Board** to see Waiting, Ready, In progress, Review and Done. The
-  **Next up** card suggests actionable work in the current workspace/project.
-- Open a task, Start task, tap the checklist, then Complete. Formal Coach
-  signoff remains available and required on formal work. No green on an
-  unconfirmed offline action.
-- **Timeline** shows when work happens, parallel work, dependency names and
-  warnings for overlapping dates/shared resources. Swipe continuously, use Start/End dates and Today; filter by workspace or project.
-- **Flow** shows directional prerequisite links and parallel branches. Focus a card to inspect its direct dependencies; zoom/fit and scroll the map.
-- Amber indicates unfinished work due within three local calendar days; red means overdue. Done tasks do not receive overdue shading.
-- Checklist taps are saved immediately on the device, sent in revision order, and show pending status until the Hub accepts them. Conflicts stop subsequent linked edits.
-- Open any task to see **Waiting on** and **Holding up**: completed prerequisites, outstanding direct downstream work and other blockers across workspaces. Select a dependency to inspect it. The badge counts only direct verified blockers; related trace links are not dependencies.
-- Student accounts can manage one or more assigned workspaces; reusable Technical and Business presets or direct checkbox selection. Coach accounts manage planning and review/approve; only Admin handles accounts and system administration.
-- Admin User Audit shows recent task actions and permission/config changes, filtered by fictional user.
-- Admin can preview a student's workspace from the selector beside Sync now;
-  this is read-only. Actual lead accounts remain permission-scoped.
-- Admin Settings contains accounts, configuration, backup/reset. Previously
-  created specialized records are accessible in Advanced / older records.
+The Hub is a single local server; use trusted HTTPS on approved private LAN.
+HTTP is only for fictional home testing. Use one active tab per account per browser profile; different physical devices synchronize independently. Clients retain planning records and
+session data locally; **workspace filters are not confidentiality boundaries**.
+Do not store actual student information, sponsor contact details or other
+confidential material in this candidate. School approval, real device testing
+and a backup/recovery drill are necessary before deployment.
 
-## Existing Unraid installation
+## Source and license
 
-**[Beta 14 upgrade guide](docs/UPGRADE-BETA14.md)**
-
-The image is `ghcr.io/team6344/jiggaplan:0.0.1-beta.14` (after verified
-publication). Sync clients, export and back up the old data before updating
-the existing container. Keep its `/data` mapping, credentials and ports.
-Startup never resets old records. Do not reset: the existing sample and all edits stay exactly as they were. Accounts retain
-their workspace assignments whenever possible.
-
-For new installs, see [Unraid installation](docs/UNRAID.md). Set a unique
-12–128 character fictional-test password and keep HTTP on a private trusted LAN.
-
-## Sync display update
-
-Beta 14 retains the sync-time view flicker fix in the web interface and bundled Android UI. For Android use the matching Beta 14 APK; update in place using the same signing identity. The Android asset allowlist matches packaged assets and a regression test protects startup. Trusted HTTPS
-is needed for browser offline shell caching on your LAN (see
-[network/offline guidance](docs/NETWORK-AND-OFFLINE.md)).
-
-The Hub uses local SQLite, durable revision-checked operations, local offline
-queues and explicit conflicts. The app has no telemetry, account service, CDN,
-or runtime cloud dependency; the public OCI registry is only an installation
-source. No real student, sponsor, or confidential records.
-
-## Tests
-
-`npm run check` and `npm test` (Node 22.13+ with SQLite).
-For migration, unpack the exact previous source to another folder and run
-`BETA2_SOURCE=/absolute/path/beta2 npm test`; see [developer guide](docs/DEVELOPMENT.md).
-See [limitations](docs/LIMITATIONS.md) and [GPL-3.0-only license](LICENSE).
+Original local planning implementation by Team 6344. Same static UI assets
+serve the browser and bundle in an Android WebView. Node built-in SQLite; no
+third-party JavaScript runtime packages. See [LICENSE](LICENSE) (GPL-3.0-only)
+and [NOTICE](NOTICE.md) for attribution and branding. No warranty or FIRST
+endorsement implied. File a reproducible issue in [GitHub Issues](https://github.com/Team6344/JiggaPlan/issues)
+using fictional data only; never post credentials, complete appdata backups,
+tokens, or real student records.
