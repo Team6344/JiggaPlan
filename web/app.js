@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 import { KINDS,WORK,PRIORITIES,byId,canApprove,canEdit,effectiveStatus,validApproval,readiness,sortByDue,randomId,startReasons,needsReview,boardStatus,scheduleEnd,scheduleWarnings,dependencyState,dependencyGraph,accountWorkspaceIds } from "./model.js";
-import { SyncEngine,apiFactory,hubUrl,stateKey } from "./sync.js";
+import { SyncEngine,HubError,apiFactory,hubUrl,stateKey } from "./sync.js";
 const $=id=>document.getElementById(id);
 const native=location.hostname==="appassets.androidplatform.net";
 const pointer="jiggaplan.active.v1";
 let engine=null,request=null,account=null,view="task",filters={season:"",workspace:"",project:""},statusMessage="Offline cache · connect to Hub",lastSync="",busy=false,modalContext="",hubConfirmed=false,boardSort="due",timelineOffset=0,timelineMode="days",previewWorkspace="",savedAdminFilters=null,customViews=[],previewAccounts=[],uiState=null,renderKey="",authInvalid=false;
 let timelineFrom="",timelineTo="",timelineJump="",flowFocus="",flowZoom=1,checkTimer=null,graphCache=new Map();
+let syncCondition="normal";
 let taskSearch="",flowFull=false,flowJump="",boardJump="",flowHighlight="",searchTimer=null;
 const labelMap={task:"Board",timeline:"Timeline",flow:"Flow",admin:"Settings"};
 const kindLabel={season:"Season",workspace:"Workspace / subteam",project:"Project",task:"Task",requirement:"Requirement",decision:"Concept decision",handoff:"Handoff",test:"Inspection / test evidence",gate:"Engineering gate",meeting:"Meeting"};
@@ -32,7 +33,7 @@ function closeModal(){if(typeof $("modal").close==="function")$("modal").close()
 $("close-modal").addEventListener("click",()=>{closeModal();render();});
 $("modal").addEventListener("cancel",()=>{modalContext="";});
 function showLogin(pref={},message=""){
- $("login").hidden=false;$("shell").hidden=true;$("syncbar").hidden=true;$("login").replaceChildren();
+ syncCondition="normal";delete document.documentElement.dataset.syncCondition;$("login").hidden=false;$("shell").hidden=true;$("syncbar").hidden=true;$("login").replaceChildren();
  let stored;try{stored=JSON.parse(localStorage.getItem(pointer));}catch{}
  const form=make("form"),hub=make("input",{id:"hub-url",type:"url",placeholder:"http://192.168.1.10:8787",autocomplete:"url",required:native,value:pref.hub||stored?.hub||""});
  const user=make("input",{id:"username",required:true,autocomplete:"username",value:pref.username||stored?.username||"coach"});
@@ -60,7 +61,7 @@ function combinePending(snapshot,live){
  return {...snapshot,queue:merge(snapshot.queue,live.queue,x=>x.opId),conflicts:merge(snapshot.conflicts,live.conflicts,x=>x.op.opId)};
 }
 function connect(hub,username,initial={}){
- previewWorkspace="";savedAdminFilters=null;customViews=[];previewAccounts=[];graphCache.clear();taskSearch="";flowFocus="";flowFull=false;flowHighlight="";uiState=null;renderKey="";authInvalid=false;hubConfirmed=false;
+ previewWorkspace="";savedAdminFilters=null;customViews=[];previewAccounts=[];graphCache.clear();taskSearch="";flowFocus="";flowFull=false;flowHighlight="";uiState=null;renderKey="";authInvalid=false;hubConfirmed=false;syncCondition=navigator.onLine===false?"offline":"normal";
  const key=stateKey(hub,username);
  let current;const api=apiFactory(hub,()=>current?.state.token);request=api;
  current=new SyncEngine({storage:localStorage,key,initial:{hub,username,...initial},request:api,notify:(source)=>{
@@ -84,16 +85,17 @@ async function syncNow(){
   const ok=await current.sync();if(engine!==current)return;
   if(ok){
    if(account?.role==="admin"){
-    try{const [v,a]=await Promise.all([api("/api/views"),api("/api/accounts")]);if(engine!==current)return;customViews=v.views;previewAccounts=a.accounts;}
+    try{const [v,a]=await Promise.all([api("/api/views"),api("/api/accounts")]);if(engine!==current)return;if(!Array.isArray(v?.views)||!Array.isArray(a?.accounts))throw new HubError("Invalid Hub view/account response",502);customViews=v.views;previewAccounts=a.accounts;}
     catch(e){if(e.status===401||e.status===403)throw e;/* Keep last verified preview metadata, never replace scope with global. */throw e;}
    }
    // One atomic presentation commit after all pages/ACKs; no-op renders are skipped.
-   uiState=current.state;hubConfirmed=true;lastSync=new Date().toLocaleTimeString();statusMessage="Hub confirmed · "+lastSync;say("");
+   uiState=current.state;hubConfirmed=navigator.onLine!==false;syncCondition=hubConfirmed?"normal":"offline";lastSync=new Date().toLocaleTimeString();statusMessage=hubConfirmed?"Hub confirmed · "+lastSync:"Offline / Hub unavailable · edits retained";say("");
   }
  }catch(e){
   if(engine!==current)return;hubConfirmed=false;uiState=combinePending(uiState||current.state,current.state);
-  if(e.status===401||e.status===403){authInvalid=true;closeModal();statusMessage="Access needs verification · sign in again";}
-  else statusMessage="Offline / Hub unavailable · edits retained";
+  if(e.status===401||e.status===403){syncCondition="error";authInvalid=true;closeModal();statusMessage="Access needs verification · sign in again";}
+  else if(e instanceof HubError&&e.status===0){syncCondition="offline";statusMessage="Offline / Hub unavailable · edits retained";}
+  else{syncCondition="error";statusMessage="Sync error · edits retained";}
   say(e.message);
  }finally{if(engine===current){busy=false;render();}}
 }
@@ -175,7 +177,9 @@ function renderStatus(){
  if(!engine||!account)return;
  const s=engine.state,preview=account.role==="admin"&&!!previewWorkspace;
  const status=account.username+" · "+(preview?"Student view preview · read only":roleName(account)+(account.role==="lead"?" · "+scopeTitle():""));
- const message=statusMessage+" · "+s.queue.length+" queued · "+s.conflicts.length+" conflicts";
+ const condition=authInvalid||syncCondition==="error"||s.conflicts.length?"error":syncCondition;document.documentElement.dataset.syncCondition=condition;
+ const message=(s.conflicts.length&&statusMessage.startsWith("Hub confirmed")?"Hub confirmed records only":statusMessage)+(s.conflicts.length?" · Sync error: review conflicts":"")+" · "+s.queue.length+" queued · "+s.conflicts.length+" conflicts";
+ const short=condition==="error"?"Sync error"+(syncCondition==="offline"?" · Offline":""):condition==="offline"?"Offline":"";for(const id of ["flow-sync-indicator","modal-sync-indicator"]){const node=$(id);if(node){node.textContent=short;node.hidden=!short;}}
  if($("status").textContent!==status+message)$("status").replaceChildren(make("strong",{},status),make("div",{class:"small"},message));
  $("sync-now").disabled=busy||!s.token||authInvalid;$("sync-now").textContent=busy?"Syncing…":"Sync now";
  $("lock").textContent=s.token&&!authInvalid?"Sign out":"Sign in again";
@@ -254,12 +258,16 @@ function render(){
  }finally{restorePosition();}
 }
 
+const workspacePalette=["#79c6ff","#f2b36c","#89e0a3","#e4a7ff","#6ee4dc","#f7e477","#ff9fbe","#b9b4ff","#a5d5a4","#f1c1a8","#8bdfef","#c7d2e8"];
+function workspaceColor(id){const ids=records().filter(r=>r.kind==="workspace").map(r=>r.id).sort();const index=ids.indexOf(id);return index<0?"#a8b4cb":workspacePalette[index%workspacePalette.length];}
+function workspaceAttrs(r){return {"data-workspace-id":r.workspaceId||"",style:"--workspace-color:"+workspaceColor(r.workspaceId)};}
+function workspaceLabel(r){return make("span",{class:"workspace-label"},make("span",{class:"workspace-dot","aria-hidden":"true"}),title(r.workspaceId));}
 function recordCard(r){
  const q=pending(r),state=displayStatus(r),task=r.kind==="task";
  const graph=task?graphFor(r):null;
  const progress=r.checklist?.length?String(r.checklist.filter(c=>c.done).length)+"/"+r.checklist.length+" checklist":"No checklist";
  const wait=task&&boardStatus(r,records())==="Waiting"?startReasons(r,records()):[];if(task&&r.status==="approved"&&!validApproval(r,records()))wait.push("Prior completion stale; inspect and restart.");
- return make("button",{type:"button",class:"record "+dueWarning(r).kind,"data-record-id":r.id,"data-status":state,"data-pending":!!q,onclick:()=>{if(q&&r.rev===0){if(!previewWorkspace)queueDetail(q);return;}detail(r.id);}},make("strong",{},r.title),make("div",{},r.kind==="requirement"?chip(r.priority):null,task?(q?chip("Queued","pending"):state==="cached-approved"?chip("Last confirmed done"):null):chip(state),r.due?chip(dueWarning(r).label||"Due "+r.due,dueWarning(r).kind):null,graph&&hubConfirmed&&graph.current==="incomplete"&&graph.holding.length?chip("Blocking "+graph.holding.length,"dep-badge"):null),make("p",{class:"small"},task?[title(r.workspaceId),r.projectId?title(r.projectId):""].filter(Boolean).join(" · "):metadata(r)),task?make("div",{class:"progress-label"},progress):null,...wait.slice(0,3).map(x=>make("p",{class:"small waiting-reason"},x)),!task&&r.blocker?make("p",{class:"small"},"Blocked: "+r.blocker):null);
+ return make("button",{type:"button",class:"record workspace-accent "+dueWarning(r).kind,...workspaceAttrs(r),"data-record-id":r.id,"data-status":state,"data-pending":!!q,onclick:()=>{if(q&&r.rev===0){if(!previewWorkspace)queueDetail(q);return;}detail(r.id);}},make("strong",{},r.title),make("div",{},r.kind==="requirement"?chip(r.priority):null,task?(q?chip("Queued","pending"):state==="cached-approved"?chip("Last confirmed done"):null):chip(state),r.due?chip(dueWarning(r).label||"Due "+r.due,dueWarning(r).kind):null,graph&&hubConfirmed&&graph.current==="incomplete"&&graph.holding.length?chip("Blocking "+graph.holding.length,"dep-badge"):null),make("p",{class:"small"},task?workspaceLabel(r):metadata(r),task&&r.projectId?" · "+title(r.projectId):null),task?make("div",{class:"progress-label"},progress):null,...wait.slice(0,3).map(x=>make("p",{class:"small waiting-reason"},x)),!task&&r.blocker?make("p",{class:"small"},"Blocked: "+r.blocker):null);
 }
 function shiftDate(day,days){const d=new Date(day+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);}
 function localDay(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");}
@@ -277,7 +285,7 @@ function timeline(){
  const weeks=Array.from({length:count},(_,i)=>shiftDate(start,i*step)),width=timelineMode==="days"?48:82;
  const status=r=>pending(r)||hasPendingDependency(r)?"Queued":validApproval(r,records())&&!hubConfirmed?"Last confirmed":boardStatus(r,records());
  const table=make("table",{class:"timeline-table timeline-continuous",style:"--day-width:"+width+"px"},make("thead",{},make("tr",{},make("th",{},"Workspace / task"),...weeks.map(w=>make("th",{class:w<=today&&shiftDate(w,step-1)>=today?"today-col":""},w.slice(5))),make("th",{},"Waits for"))));
- const tb=make("tbody");for(const r of items){if(!r.startDate)continue;const finish=scheduleEnd(r),warnings=scheduleWarnings(r,records()),due=dueWarning(r);tb.append(make("tr",{},make("th",{class:due.kind},btn(r.title,()=>detail(r.id)),make("div",{class:"small"},title(r.workspaceId)+" · "+status(r)),make("div",{class:"small"},r.startDate+" → "+finish),due.label?chip(due.label,due.kind):null),...weeks.map(w=>{const hit=r.startDate<=shiftDate(w,step-1)&&finish>=w;return make("td",{class:(hit?"timeline-bar timeline-"+status(r).replace(" ","-").toLowerCase()+" ":"")+(r.due&&r.due>=w&&r.due<=shiftDate(w,step-1)?due.kind:"")},hit&&(r.milestone||r.kind==="gate")?"◆":"");}),make("td",{},...r.links.map(id=>make("div",{class:"small"},"→ "+title(id))),...warnings.map(w=>make("div",{class:"waiting-reason"},w)))));}
+ const tb=make("tbody");for(const r of items){if(!r.startDate)continue;const finish=scheduleEnd(r),warnings=scheduleWarnings(r,records()),due=dueWarning(r);tb.append(make("tr",{},make("th",{class:"workspace-accent "+due.kind,...workspaceAttrs(r)},btn(r.title,()=>detail(r.id)),make("div",{class:"small"},workspaceLabel(r)," · "+status(r)),make("div",{class:"small"},r.startDate+" → "+finish),due.label?chip(due.label,due.kind):null),...weeks.map(w=>{const hit=r.startDate<=shiftDate(w,step-1)&&finish>=w;return make("td",{class:(hit?"timeline-bar timeline-"+status(r).replace(" ","-").toLowerCase()+" ":"")+(r.due&&r.due>=w&&r.due<=shiftDate(w,step-1)?due.kind:"")},hit&&(r.milestone||r.kind==="gate")?"◆":"");}),make("td",{},...r.links.map(id=>make("div",{class:"small"},"→ "+title(id))),...warnings.map(w=>make("div",{class:"waiting-reason"},w)))));}
  table.append(tb);wrap.append(make("div",{class:"timeline-scroll","data-jump":Math.max(0,Math.floor((Date.parse(timelineJump||today)-Date.parse(start))/86400000/step)*width)},table));
  const unscheduled=items.filter(r=>!r.startDate);wrap.append(box("Unscheduled committed work",...unscheduled.map(recordCard),unscheduled.length?null:text("All scheduled.")));return wrap;
 }
@@ -291,15 +299,19 @@ function flow(){
  if(focused){const keep=new Set([focused.id]);for(const e of [...graphFor(focused).upstream,...graphFor(focused).downstream])keep.add(e.id);for(const id of map.keys())if(!keep.has(id))map.delete(id);}
  const ranks=new Map(),visiting=new Set();function rank(r){if(ranks.has(r.id))return ranks.get(r.id);if(visiting.has(r.id))return 0;visiting.add(r.id);const n=Math.max(0,...r.links.filter(id=>map.has(id)).map(id=>rank(map.get(id))+1));visiting.delete(r.id);ranks.set(r.id,n);return n;}
  for(const r of map.values())rank(r);const lanes=new Map(),coords=new Map();
- const ordered=[...map.values()].sort((a,b)=>rank(a)-rank(b)||sortByDue(a,b));for(let level=0;level<=Math.max(0,...ranks.values());level++){const group=ordered.filter(r=>rank(r)===level);const average=r=>{const points=r.links.map(id=>coords.get(id)?.y).filter(v=>v!==undefined);return points.length?points.reduce((a,b)=>a+b,0)/points.length:0;};group.sort((a,b)=>average(a)-average(b)||sortByDue(a,b));for(const r of group){const x=level,y=lanes.get(x)||0;lanes.set(x,y+1);coords.set(r.id,{x:x*400+20,y:y*232+20});}}
- const width=Math.max(360,...[...coords.values()].map(p=>p.x+350)),height=Math.max(230,...[...coords.values()].map(p=>p.y+220));
+ const cardWidth=264,colGap=56,rowGap=18,cardNodes=new Map(),cardHeights=new Map();
+ const measure=make("div",{class:"flow-measure","aria-hidden":"true"});
+ for(const r of map.values()){const g=graphFor(r),status=g.current==="pending"||g.current==="unverified"?"Verify after sync":g.waiting.length?"Waiting":boardStatus(r,all),due=dueWarning(r);const card=make("article",{class:"flow-card workspace-accent "+(!own.has(r.id)?"flow-context ":"")+due.kind+(r.id===(focused?.id||flowHighlight)?" located-task":""),...workspaceAttrs(r),"data-flow-id":r.id},make("strong",{},r.title),make("div",{class:"small"},workspaceLabel(r)," · ",status),due.label?make("div",{class:"small flow-due"},due.label):null,make("div",{class:"row"},btn("Open",()=>detail(r.id)),btn("Focus",()=>{flowFocus=r.id;flowJump=r.id;flowZoom=1;render();})));cardNodes.set(r.id,card);measure.append(card);}
+ document.body.append(measure);for(const [id,card]of cardNodes)cardHeights.set(id,Math.ceil(card.getBoundingClientRect().height));measure.remove();
+ const ordered=[...map.values()].sort((a,b)=>rank(a)-rank(b)||sortByDue(a,b));for(let level=0;level<=Math.max(0,...ranks.values());level++){const group=ordered.filter(r=>rank(r)===level);const average=r=>{const points=r.links.map(id=>coords.get(id)?.y).filter(v=>v!==undefined);return points.length?points.reduce((a,b)=>a+b,0)/points.length:0;};group.sort((a,b)=>average(a)-average(b)||sortByDue(a,b));let y=12;for(const r of group){coords.set(r.id,{x:level*(cardWidth+colGap)+12,y});y+=cardHeights.get(r.id)+rowGap;}}
+ const width=Math.max(288,...[...coords.values()].map(p=>p.x+cardWidth+12)),height=Math.max(150,...[...coords].map(([id,p])=>p.y+cardHeights.get(id)+12));
  const zoomReadout=chip(Math.round(flowZoom*100)+"%");zoomReadout.setAttribute("aria-live","polite");zoomReadout.classList.add("flow-zoom-value");
- const wrap=make("section",{class:"flow-wrap"+(flowFull?" flow-full":""),"aria-label":"Flow view"},make("div",{class:"flow-toolbar"},make("h2",{},"Dependency flow"),make("div",{class:"row flow-controls"},btn("−",()=>zoomAt(flowZoom/1.2)),zoomReadout,btn("+",()=>zoomAt(flowZoom*1.2)),btn("100%",()=>zoomAt(1)),btn("Fit",fit),btn("All tasks",()=>{flowFocus="";flowHighlight="";render();}),btn(flowFull?"Exit fullscreen":"Fullscreen",()=>{flowFull=!flowFull;render();$("content").querySelector(".flow-full-toggle")?.focus({preventScroll:true});},"flow-full-toggle")),focused?make("span",{class:"flow-focus-label",title:focused.title},"Focused: "+focused.title):null),make("p",{class:"small flow-legend"},"Arrows point to dependent tasks. Dashed cards are read-only context. Drag to pan or pinch to zoom."));
+ const wrap=make("section",{class:"flow-wrap"+(flowFull?" flow-full":""),"aria-label":"Flow view"},make("div",{class:"flow-toolbar"},make("h2",{},"Dependency flow"),make("span",{id:"flow-sync-indicator",class:"sync-indicator",role:"status",hidden:document.documentElement.dataset.syncCondition==="normal"},document.documentElement.dataset.syncCondition==="error"?"Sync error":document.documentElement.dataset.syncCondition==="offline"?"Offline":""),make("div",{class:"row flow-controls"},btn("−",()=>zoomAt(flowZoom/1.2)),zoomReadout,btn("+",()=>zoomAt(flowZoom*1.2)),btn("100%",()=>zoomAt(1)),btn("Fit",fit),btn("All tasks",()=>{flowFocus="";flowHighlight="";render();}),btn(flowFull?"Exit fullscreen":"Fullscreen",()=>{flowFull=!flowFull;render();$("content").querySelector(".flow-full-toggle")?.focus({preventScroll:true});},"flow-full-toggle")),focused?make("span",{class:"flow-focus-label",title:focused.title},"Focused: "+focused.title):null),make("p",{class:"small flow-legend"},"Arrows point to dependent tasks. Dashed cards are read-only context. Drag to pan or pinch to zoom."));
  const scroll=make("div",{class:"flow-scroll","aria-label":"Dependency graph"}),space=make("div",{class:"flow-space",style:"width:"+Math.ceil(width*flowZoom)+"px;height:"+Math.ceil(height*flowZoom)+"px"}),canvas=make("div",{class:"flow-canvas",style:"width:"+width+"px;height:"+height+"px;transform:scale("+flowZoom+")"});
  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("width",width);svg.setAttribute("height",height);svg.setAttribute("aria-hidden","true");svg.classList.add("flow-edges");
- for(const r of map.values())for(const id of r.links){if(!coords.has(id)||!coords.has(r.id))continue;const a=coords.get(id),b=coords.get(r.id),path=document.createElementNS(ns,"path"),x=a.x+332,y=a.y+88,z=b.x,t=b.y+88;path.setAttribute("d",`M ${x} ${y} C ${x+20} ${y}, ${z-20} ${t}, ${z-7} ${t} M ${z-15} ${t-5} L ${z-7} ${t} L ${z-15} ${t+5}`);if(focused||flowHighlight){const selected=focused?.id||flowHighlight;path.setAttribute("class",id===selected||r.id===selected?"flow-edge-active":"flow-edge-muted");}svg.append(path);}
+ for(const r of map.values())for(const id of r.links){if(!coords.has(id)||!coords.has(r.id))continue;const a=coords.get(id),b=coords.get(r.id),path=document.createElementNS(ns,"path"),x=a.x+cardWidth,y=a.y+cardHeights.get(id)/2,z=b.x,t=b.y+cardHeights.get(r.id)/2;path.setAttribute("d",`M ${x} ${y} C ${x+20} ${y}, ${z-20} ${t}, ${z-7} ${t} M ${z-15} ${t-5} L ${z-7} ${t} L ${z-15} ${t+5}`);if(focused||flowHighlight){const selected=focused?.id||flowHighlight;path.setAttribute("class",id===selected||r.id===selected?"flow-edge-active":"flow-edge-muted");}svg.append(path);}
  canvas.append(svg);
- for(const r of map.values()){const {x,y}=coords.get(r.id),g=graphFor(r),status=g.current==="pending"||g.current==="unverified"?"Verify after sync":g.waiting.length?"Waiting":boardStatus(r,all),due=dueWarning(r);canvas.append(make("article",{class:"flow-card "+(!own.has(r.id)?"flow-context ":"")+due.kind+(r.id===(focused?.id||flowHighlight)?" located-task":""),style:"left:"+x+"px;top:"+y+"px","data-flow-id":r.id},make("strong",{},r.title),make("div",{class:"small"},title(r.workspaceId)+" · "+status),due.label?make("div",{class:"small"},due.label):null,make("div",{class:"row"},btn("Open",()=>detail(r.id)),btn("Focus",()=>{flowFocus=r.id;flowJump=r.id;flowZoom=1;render();}))));}
+ for(const r of map.values()){const {x,y}=coords.get(r.id),card=cardNodes.get(r.id);card.style.left=x+"px";card.style.top=y+"px";canvas.append(card);}
  space.append(canvas);scroll.append(space);wrap.append(scroll);if(!map.size)wrap.append(text("No matching tasks in this view."));
  // Zoom is an independent presentation update: keep card DOM, focus and sync stable.
  function applyZoom(z){flowZoom=Math.max(.025,Math.min(2.5,z));space.style.width=Math.ceil(width*flowZoom)+"px";space.style.height=Math.ceil(height*flowZoom)+"px";canvas.style.transform="scale("+flowZoom+")";zoomReadout.textContent=Math.round(flowZoom*100)+"%";}
@@ -578,6 +590,7 @@ function adminPage(){
 }
 try{let p=JSON.parse(localStorage.getItem(pointer)),stored=p&&JSON.parse(localStorage.getItem(p.key));if(stored?.token&&stored.account){connect(p.hub,p.username);syncNow();}else showLogin();}catch(e){showLogin({},"Local cache could not be opened: "+e.message);}
 window.addEventListener("online",()=>{if(engine)syncNow();});
+window.addEventListener("offline",()=>{if(engine&&!authInvalid){syncCondition="offline";hubConfirmed=false;statusMessage="Offline / Hub unavailable · edits retained";render();}});
 window.addEventListener("offline",()=>{hubConfirmed=false;statusMessage="Offline cache · approval is last confirmed only";render();});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&engine)syncNow();});
 setInterval(()=>{if(!document.hidden&&engine?.state.token&&view!=="admin")syncNow();},15000);

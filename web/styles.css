@@ -183,3 +183,18 @@ main#content{padding:0 8px 14px}.board-toolbar{margin:0 0 2px}.board-toolbar lab
 .flow-zoom-value{font-size:14px;min-width:48px;text-align:center;white-space:nowrap;margin:0}
 @media(max-width:800px){.brand .syncbar{flex-basis:350px}.brand .syncbar .actions{flex:1 1 auto}.brand .syncbar #status{min-width:100px}.brand .syncbar #preview-bar select{min-width:115px;max-width:180px}}
 @media(max-width:550px){.brand{gap:4px}.brand img{width:56px}.brand .eyebrow{font-size:10px}.brand h1{font-size:22px}.brand .syncbar{flex-basis:100%;flex-wrap:wrap;justify-content:space-between}.brand .syncbar #status{flex:1 1 100%;font-size:13px}.brand .syncbar .actions{width:100%;justify-content:space-between}.brand .syncbar .actions button{font-size:14px}.filters label{font-size:13px}.flow-full .flow-controls button{font-size:13px;padding:4px 6px}.flow-full .flow-controls .flow-full-toggle{order:-1;margin-left:0;left:0;right:auto}.flow-toolbar h2{font-size:18px}.flow-card strong{font-size:19px}}
+/* Beta10: workspace accents preserve distinct status and warning colors. */
+.workspace-accent{box-shadow:inset 0 4px var(--workspace-color)}
+.workspace-label{display:inline;white-space:normal;color:inherit}.workspace-dot{display:inline-block;vertical-align:middle;width:10px;height:10px;border-radius:50%;margin:0 5px 1px 0;background:var(--workspace-color);border:1px solid #172035}
+.flow-card{width:264px;height:auto;min-height:0;padding:7px 8px;gap:4px;overflow:visible;box-sizing:border-box}
+.flow-card strong{font-size:19px;line-height:1.2}.flow-card .small{font-size:15px;line-height:1.25}.flow-card .row{margin-top:0;gap:4px}.flow-card button{min-height:44px;padding:4px 10px}
+.flow-card .flow-due{font-weight:700}
+.flow-measure{position:absolute;visibility:hidden;pointer-events:none;left:-99999px;top:0;width:264px;contain:layout style}
+.flow-measure>.flow-card{position:relative;left:auto;top:auto}
+/* Fixed perimeter without changing box geometry; dialog backdrop is top-layer. */
+html[data-sync-condition=offline]{--sync-border:#ff9b35}
+html[data-sync-condition=error]{--sync-border:#ff4d63}
+html[data-sync-condition=offline] body::after,html[data-sync-condition=error] body::after{content:"";position:fixed;inset:0;z-index:9999;pointer-events:none;box-shadow:inset 0 0 0 4px var(--sync-border)}
+html[data-sync-condition=offline] dialog::backdrop,html[data-sync-condition=error] dialog::backdrop{box-shadow:inset 0 0 0 4px var(--sync-border)}
+.sync-indicator{border:1px solid var(--sync-border);color:var(--sync-border);font-weight:750;padding:4px 6px;font-size:13px;border-radius:6px;white-space:nowrap}
+.flow-full .sync-indicator{position:absolute;right:12px;bottom:12px;z-index:2;background:#101324;pointer-events:none}

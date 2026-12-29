@@ -1,19 +1,21 @@
-# ⚡ JiggaPlan — Lab Beta 9
+# ⚡ JiggaPlan — Lab Beta 10
 
 **Yale Jiggawattz · FIRST Robotics Competition Team 6344**
 
-A local-first planning experiment. Beta 9 keeps the simpler everyday workflow
+A local-first planning experiment. Beta 10 keeps the simpler everyday workflow
 to three views: **Board**, **Timeline** and **Flow**. It is a home test with fictional data,
 not a school or competition production system.
 
 ## Start here
+
+- Compact Flow cards measure their actual wrapped content at the existing readable font sizes. Workspace accents stay consistent across Board, Timeline and Flow; labels and separate due/status warnings remain. An orange perimeter means offline/Hub unreachable; red means rejected edit/conflict, authentication, HTTP or protocol error (red takes precedence if both). A routine connecting/syncing poll does not cause a new error border. Reconnect and resolve conflicts to clear it.
 
 - Integrated suite-style header keeps logo, account/sync status and actions together where space permits. Flow supports real two-finger pinch zoom centered at the gesture midpoint, drag pan and both-axis Fit for focused or full graphs; fullscreen keeps a single compact control strip.
 
 - Search task names across Board, Timeline and Flow, within your assigned view and current filters. Clear to restore all matches.
 - The compact header and filters free tablet screen space. Flow defaults to readable 100% zoom, with optional Fit, focus and fullscreen. From task detail use Show on Board or Show in Flow to locate its card.
 
-Beta 9 retains your last fully rendered scoped view while synchronization runs, keeps explicit filters even when an intermediate delta has no matches, and only redraws when displayed data or authority changes. A revoked scope is removed promptly; offline or queued work is not shown as freshly confirmed.
+Beta 10 retains your last fully rendered scoped view while synchronization runs, keeps explicit filters even when an intermediate delta has no matches, and only redraws when displayed data or authority changes. A revoked scope is removed promptly; offline or queued work is not shown as freshly confirmed.
 
 - Open **Board** to see Waiting, Ready, In progress, Review and Done. The
   **Next up** card suggests actionable work in the current workspace/project.
@@ -35,9 +37,9 @@ Beta 9 retains your last fully rendered scoped view while synchronization runs, 
 
 ## Existing Unraid installation
 
-**[Beta 9 upgrade guide](docs/UPGRADE-BETA9.md)**
+**[Beta 10 upgrade guide](docs/UPGRADE-BETA10.md)**
 
-The image is `ghcr.io/team6344/jiggaplan:0.0.1-beta.9` (after verified
+The image is `ghcr.io/team6344/jiggaplan:0.0.1-beta.10` (after verified
 publication). Sync clients, export and back up the old data before updating
 the existing container. Keep its `/data` mapping, credentials and ports.
 Startup never resets old records. Do not reset: the existing sample and all edits stay exactly as they were. Accounts retain
@@ -48,10 +50,10 @@ For new installs, see [Unraid installation](docs/UNRAID.md). Set a unique
 
 ## Sync display update
 
-Beta 9 retains the sync-time view flicker fix in the web interface and bundled Android UI. For Android use the separately built matching Beta 9 APK when available; update in place using the same signing identity. The web source preserves the previous Android shell metadata; the Android packaging variant sets the new manifest version. Trusted HTTPS
+Beta 10 retains the sync-time view flicker fix in the web interface and bundled Android UI. For Android use the separately built matching Beta 10 APK when available; update in place using the same signing identity. The web source preserves the previous Android shell metadata; the Android packaging variant sets the new manifest version. Trusted HTTPS
 is needed for browser offline shell caching on your LAN (see
 [network/offline guidance](docs/NETWORK-AND-OFFLINE.md)). The Android directory
-is retained only as historical Beta 2 source and is not a Beta 9 Android build target without a packaging version update.
+is retained only as historical Beta 2 source and is not a Beta 10 Android build target without a packaging version update.
 
 The Hub uses local SQLite, durable revision-checked operations, local offline
 queues and explicit conflicts. The app has no telemetry, account service, CDN,

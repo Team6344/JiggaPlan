@@ -20,6 +20,7 @@ export function apiFactory(hub,getToken){
    const r=await fetch(hub+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:"no-store",signal:controller.signal});
    const data=await r.json().catch(()=>null);
    if(!r.ok)throw new HubError(data?.error||"Hub request failed",r.status);
+   if(!data||typeof data!=="object"||Array.isArray(data))throw new HubError("Invalid Hub response",502);
    return data;
   }catch(e){if(e instanceof HubError)throw e;throw new HubError("Hub unreachable; saved offline edits are retained");}
   finally{clearTimeout(timer);}
@@ -52,6 +53,7 @@ export class SyncEngine{
  async pull(){
   for(let i=0;i<60;i++){
    const data=await this.request("/api/pull?after="+this.state.cursor+"&epoch="+encodeURIComponent(this.state.epoch));
+   if(!data||!Array.isArray(data.records)||data.records.some(r=>!r||typeof r.id!=="string"||typeof r.kind!=="string"||typeof r.title!=="string"||!Array.isArray(r.links)||!Array.isArray(r.checklist)||!Number.isSafeInteger(r.rev))||typeof data.epoch!=="string"||!Number.isSafeInteger(data.cursor)||typeof data.full!=="boolean"||(!data.full&&typeof data.more!=="boolean"))throw new HubError("Invalid Hub pull response",502);
    this.save(s=>{
     if(data.epoch!==s.epoch&&s.epoch){for(const op of s.queue)s.conflicts.push({op,error:"Hub restored or replaced; review against current records",current:data.records.find(x=>x.id===op.recordId)||null});s.queue=[];}
     if(data.full)s.records=data.records;else for(const r of data.records)this.upsert(s,r);
@@ -64,11 +66,12 @@ export class SyncEngine{
  async sync(){
   if(this.running)return;this.running=true;this.notify("sync");
   try{
-   const me=await this.request("/api/me");this.save(s=>s.account=me.account,"account");
+   const me=await this.request("/api/me");if(!me?.account||typeof me.account.username!=="string"||!["admin","mentor","lead"].includes(me.account.role))throw new HubError("Invalid Hub account response",502);this.save(s=>s.account=me.account,"account");
    await this.pull();
    while(this.state.queue.length){
     const op=this.state.queue[0];
     const result=await this.request("/api/op","POST",op);
+    if(!result||typeof result.ok!=="boolean"||(result.ok&&!result.record))throw new HubError("Invalid Hub operation response",502);
     // One atomic durable commit to local storage: ACK, authoritative revision and queue update together.
     this.save(s=>{
      if(result.ok)this.upsert(s,result.record);
@@ -78,7 +81,7 @@ export class SyncEngine{
    }
    await this.pull();
    // Scope can be revoked while a slow pull/ACK is in flight. Verify again before presentation commit.
-   const finalMe=await this.request("/api/me");this.save(s=>s.account=finalMe.account,"account");return true;
+   const finalMe=await this.request("/api/me");if(!finalMe?.account||typeof finalMe.account.username!=="string"||!["admin","mentor","lead"].includes(finalMe.account.role))throw new HubError("Invalid Hub account response",502);this.save(s=>s.account=finalMe.account,"account");return true;
   }finally{this.running=false;this.notify("sync");}
  }
 }
