@@ -1,36 +1,30 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-export const roles = [
-  ["strategy","Strategy / Scouting"],["cad","CAD"],["mechanical","Mechanical"],
-  ["electrical","Electrical"],["programming","Programming"],["business","Business"],
-  ["fundraising","Fundraising"],["marketing","Marketing / Awards / Outreach"]
-];
-const base=(id,kind,title,fields={})=>({id,kind,title,seasonId:"season-demo",workspaceId:"",projectId:"",details:"",due:"",priority:"Should",acceptance:"",checklist:[],links:[],blocker:"",revisionLabel:"",phase:"before",recipientId:"",status:"draft",rev:1,approvalBasis:{},...fields});
-export function fictionalSample(){
- const season=base("season-demo","season","2027 practice season",{seasonId:"",details:"Fictional training records only; not an actual competition plan."});
- const workspaces=roles.map(([id,title])=>base("ws-"+id,"workspace",title));
- const projects=[
-  base("p-fabrication","project","CAD → fabrication → inspection",{workspaceId:"ws-cad",details:"Fictional drawing-to-part workflow"}),
-  base("p-sponsor","project","Fictional sponsorship campaign",{workspaceId:"ws-fundraising",details:"No real sponsors or contact information"}),
-  base("p-event","project","Competition readiness rehearsal",{workspaceId:"ws-strategy",details:"Practice only; official event requirements take precedence"})];
- const r= (id,kind,title,workspaceId,projectId,fields={})=>base(id,kind,title,{workspaceId,projectId,...fields});
- const p="p-fabrication";
- return [season,...workspaces,...projects,
-  r("r-drawing","requirement","Part meets released drawing tolerance","ws-cad",p,{priority:"Must",acceptance:"Drawing specifies nominal dimensions and allowable tolerance.",details:"Practice bracket: nominal 20 mm ± 0.5 mm."}),
-  r("d-concept","decision","Choose practice bracket concept","ws-cad",p,{details:"Trade-off: flat bracket vs folded bracket. Compare fabrication effort, mass and inspection access.",acceptance:"Document options, evidence and rationale."}),
-  r("t-design","task","CAD: prepare rev A drawing","ws-cad",p,{priority:"Must",revisionLabel:"A",due:"2027-01-04",startDate:"2027-01-02",durationDays:3,requiresReview:true,resourceName:"CAD workstation",acceptance:"Dimensioned drawing, tolerance and material specified.",checklist:[{text:"Check dimension callouts",done:false},{text:"Verify drawing revision",done:false}],links:["d-concept"]}),
-  r("h-drawing","handoff","Release drawing A to fabrication","ws-cad",p,{receipt:"",recipientId:"ws-mechanical",priority:"Must",revisionLabel:"A",acceptance:"Fabrication receives approved drawing revision.",links:["t-design","r-drawing"]}),
-  r("t-build","task","Fabricate practice bracket","ws-mechanical",p,{priority:"Must",revisionLabel:"A",startDate:"2027-01-05",durationDays:2,resourceName:"Practice fabrication station",acceptance:"Fabricated part matches approved drawing.",links:["h-drawing"],checklist:[{text:"Check material",done:false},{text:"Build to approved revision",done:false}]}),
-  r("t-inspect","test","Inspect practice bracket independently","ws-mechanical",p,{priority:"Must",revisionLabel:"A",acceptance:"Record actual measured dimensions and result in evidence.",links:["t-build","r-drawing"],details:"Example only: no actual part or measurement."}),
-  r("h-correct","handoff","Inspection correction to CAD / build","ws-mechanical",p,{recipientId:"ws-cad",revisionLabel:"A",acceptance:"Describe deviation and correction needed; re-review revised drawing.",details:"If fictional measurement fails, use Return for correction rather than approving."}),
-  r("g-release","gate","Practice part release","ws-cad",p,{priority:"Must",startDate:"2027-01-09",durationDays:1,milestone:true,acceptance:"Mentor approves the drawing, build and independent inspection evidence.",links:["h-drawing","t-build","t-inspect"]}),
-  r("t-sponsor","task","Draft fictional campaign goal","ws-fundraising","p-sponsor",{priority:"Should",startDate:"2027-01-02",durationDays:2,acceptance:"Practice campaign draft has goal, cost estimate and mentor review.",checklist:[{text:"Write mock funding goal",done:false},{text:"Review fictional benefits",done:false}]}),
-  r("h-marketing","handoff","Campaign mock artwork brief","ws-fundraising","p-sponsor",{recipientId:"ws-marketing",acceptance:"Deliver approved mock brief without actual contacts.",links:["t-sponsor"]}),
-  r("q-ready","requirement","Practice competition readiness","ws-strategy","p-event",{priority:"Must",acceptance:"Document travel-free mock pit readiness, manual backup and role assignments."}),
-  r("t-electrical","task","Mock electrical readiness checklist","ws-electrical","p-event",{acceptance:"Demonstrate inspection steps on training material.",checklist:[{text:"Prepare mock checklist",done:false}]}),
-  r("t-code","task","Mock software readiness checklist","ws-programming","p-event",{acceptance:"Review test evidence, no executable robot guidance.",checklist:[{text:"Review plan",done:false}]}),
-  r("g-event","gate","Competition readiness rehearsal","ws-strategy","p-event",{priority:"Must",acceptance:"Coach validates fictional rehearsal; actual event rules take precedence.",links:["q-ready","t-electrical","t-code"]}),
-  r("meeting-before","meeting","Before meeting: prepare","ws-business","p-event",{phase:"before",acceptance:"Set agenda, priorities, blockers and materials."}),
-  r("meeting-during","meeting","During meeting: update board","ws-business","p-event",{phase:"during",acceptance:"Record work progress, actions and decisions."}),
-  r("meeting-after","meeting","After meeting: handoffs and review","ws-business","p-event",{phase:"after",acceptance:"Capture approved tasks, outstanding blockers and next steps."})
+// All these examples are fictional; there are no real parts, measurements or students.
+export const roles=[["strategy","Strategy / Scouting"],["cad","CAD"],["mechanical","Mechanical"],["electrical","Electrical"],["programming","Programming"],["business","Business"],["fundraising","Fundraising"],["marketing","Marketing / Outreach"]];
+const base=(id,kind,title,fields={})=>({id,kind,title,seasonId:"season-demo",workspaceId:"",projectId:"",...fields});
+export function fictionalSample(today=new Date()){
+ const date=offset=>{const d=new Date(today);d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);};
+ const season=base("season-demo","season","Practice season",{seasonId:""});
+ const ws=roles.map(([id,title])=>base("ws-"+id,"workspace",title));
+ const projects=[base("demo-build","project","Practice robot"),base("demo-event","project","Pit & outreach")];
+ function task(id,title,workspace,project,start,duration,acceptance,items=[],extra={}){
+  return base("b3-"+id,"task",title,{workspaceId:"ws-"+workspace,projectId:"demo-"+project,startDate:date(start),due:date(start+duration-1),durationDays:duration,acceptance,checklist:items.map((text,i)=>({text,done:extra.seedStatus==="approved"||extra.seedStatus==="in-progress"&&i===0})),...extra});
+ }
+ return [season,...ws,...projects,
+  task("brief","Agree practice robot goal","strategy","build",-3,1,"Team agrees a fictional practice goal.",["Choose goal"],{seedStatus:"approved"}),
+  task("sketch","Sketch practice bracket","cad","build",-2,2,"Sketch dimensions are clear.",["Draw outline","Check dimensions"],{seedStatus:"approved"}),
+  task("drawing","Finish bracket drawing","cad","build",0,2,"Drawing includes dimensions and revision.",["Add dimensions","Check revision"],{seedStatus:"in-progress",links:["b3-sketch"]}),
+  task("cut","Make practice bracket","mechanical","build",2,2,"Mock part matches drawing.",["Find practice material","Check drawing"],{links:["b3-drawing"]}),
+  task("fit","Check bracket fit","mechanical","build",4,1,"Record fictional fit-check result.",["Check fit","Write result"],{links:["b3-cut"],requiresReview:true}),
+  task("wiring","Draw wiring layout","electrical","build",0,2,"Mock wiring plan documented.",["Label connections","Review layout"],{seedStatus:"in-progress"}),
+  task("software","Plan drive test","programming","build",0,2,"Describe a fictional test plan.",["List test steps","List pass criteria"]),
+  task("bench","Prepare practice bench","electrical","build",2,2,"Practice bench is ready.",["Check training equipment"],{links:["b3-wiring"]}),
+  task("check","Review practice test results","programming","build",5,1,"Mentor reviews prepared practice notes.",["Record mock observations"],{links:["b3-fit","b3-software","b3-bench"],requiresReview:true,milestone:true}),
+  task("pit","Make pit packing list","strategy","event",0,2,"Create practice inventory list.",["List equipment","List spares"]),
+  task("budget","Draft practice budget","business","event",-2,2,"Mock budget totals checked.",["List fictional costs"],{seedStatus:"approved"}),
+  task("goal","Plan mock fundraiser","fundraising","event",0,2,"Outline a fictional campaign.",["Write goal","List activities"],{links:["b3-budget"]}),
+  task("poster","Design mock team poster","marketing","event",0,3,"Poster draft ready for review.",["Choose layout","Add team artwork"]),
+  task("review","Review outreach plan","marketing","event",3,1,"Mentor reviews fictional outreach materials.",["Check poster and campaign"],{links:["b3-goal","b3-poster"],requiresReview:true}),
+  task("pit-review","Approve practice pit list","strategy","event",-1,1,"Review fictional checklist.",["Review list"],{seedStatus:"submitted",requiresReview:true,checklist:[{text:"Review list",done:true}]})
  ];
 }

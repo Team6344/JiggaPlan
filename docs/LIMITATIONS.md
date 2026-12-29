@@ -44,3 +44,9 @@ backup/restore and multi-device endurance. Keep roadmap decisions in GitHub
 issues; do not add features or school deployment without Mike's review.
 
 Beta 2 timeline uses explicit planned dates and one shared resource name per work item. It flags overlap and deadline/dependency conflicts, but does not automatically reserve resources or optimize a schedule. Admin student preview is intentionally read-only and does not change actual authorization.
+
+Beta 3 is a web-only UI iteration: Android source remains Beta 2 and no new
+APK is built. The simple sample intentionally contains only tasks; older
+specialized records remain available through task links and Admin/Mentor
+Settings. Reset requires explicit fictional-data backup and confirmation,
+never occurs at upgrade, and changes the dataset epoch.

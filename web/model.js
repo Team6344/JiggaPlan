@@ -32,7 +32,7 @@ export function readiness(record,records){
  if(record.checklist.some(x=>!x.done))reasons.push("Complete all checklist items");
  if(record.kind==="gate"&&!record.links.length)reasons.push("Link at least one prerequisite before release");
  if(record.kind==="handoff"&&!record.recipientId)reasons.push("Choose receiving workspace");
- for(const id of record.links){const dep=byId(records,id);if(!validApproval(dep,records))reasons.push("Await completed / approved "+(dep?.title||id));}
+ for(const id of record.links){const dep=byId(records,id);if(!validApproval(dep,records))reasons.push("Waiting for: "+(dep?.title||id));}
  return reasons;
 }
 export function sortByDue(a,b){return (a.due||"9999").localeCompare(b.due||"9999")||(a.kind==="requirement"&&b.kind==="requirement"?PRIORITIES.indexOf(a.priority)-PRIORITIES.indexOf(b.priority):0)||a.title.localeCompare(b.title);}

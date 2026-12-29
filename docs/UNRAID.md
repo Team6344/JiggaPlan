@@ -1,5 +1,7 @@
 # Unraid home lab installation (x86-64)
 
+**Beta 3 web-only:** for an existing installation use [upgrade/reset guide](UPGRADE-BETA3.md). For a new installation use the same mappings below with image `ghcr.io/team6344/jiggaplan:0.0.1-beta.3` after verification; [Beta 3 XML template](../unraid/JiggaPlan-Lab-Beta3.xml). Beta 2 and Beta 1 templates are retained.
+
 **Existing Beta 1 installations:** [upgrade to Beta 2 using the existing data path](UPGRADE-BETA2.md). This page retains tested Beta 1 instructions and its digest; the separate Beta 2 [template](../unraid/JiggaPlan-Lab-Beta2.xml) is available for fresh installs.
 
 Beta 1 uses the unchanged release source, version `v0.0.1-beta.1`. It is **not** a school deployment. Use fictional data and a unique password only. Do not forward this HTTP port or expose it to the internet. HTTP credentials and data are not encrypted in transit.
@@ -41,4 +43,6 @@ The template's password field is blank; set it before installing. Treat the save
 - Image status/build: [GitHub Actions](https://github.com/Team6344/JiggaPlan/actions). Release: [Lab Beta 1](https://github.com/Team6344/JiggaPlan/releases/tag/v0.0.1-beta.1).
 - Official Unraid guide: [Managing & customizing containers](https://docs.unraid.net/unraid-os/using-unraid-to/run-docker-containers/managing-and-customizing-containers/).
 
-The image is built from the exact release commit by an AMD64 GitHub Actions runner. No runtime network service is required beyond your local Hub. The published image was independently pulled anonymously by a clean AMD64 runner, and the release revision, non-root user, HTTP health and browser shell all passed verification. The build also tested initial Admin login and persistent bind mount across recreate. [Publish job](https://github.com/Team6344/JiggaPlan/actions/runs/52428223290) · [Anonymous pull job](https://github.com/Team6344/JiggaPlan/actions/runs/52429068617).\n\nVerified image digest: `sha256:a4b4fc3710f3ecccb59c83ff087188771a6bf0a64e46d11794dfa730e2a271b8`. For an immutable reference use `ghcr.io/team6344/jiggaplan@sha256:a4b4fc3710f3ecccb59c83ff087188771a6bf0a64e46d11794dfa730e2a271b8`.
+The image is built from the exact release commit by an AMD64 GitHub Actions runner. No runtime network service is required beyond your local Hub. The published image was independently pulled anonymously by a clean AMD64 runner, and the release revision, non-root user, HTTP health and browser shell all passed verification. The build also tested initial Admin login and persistent bind mount across recreate. [Publish job](https://github.com/Team6344/JiggaPlan/actions/runs/52428223290) · [Anonymous pull job](https://github.com/Team6344/JiggaPlan/actions/runs/52429068617).
+
+Verified image digest: `sha256:a4b4fc3710f3ecccb59c83ff087188771a6bf0a64e46d11794dfa730e2a271b8`. For an immutable reference use `ghcr.io/team6344/jiggaplan@sha256:a4b4fc3710f3ecccb59c83ff087188771a6bf0a64e46d11794dfa730e2a271b8`.

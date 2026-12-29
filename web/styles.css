@@ -80,3 +80,21 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .timeline-table th:first-child,.timeline-table td:last-child{text-align:left;min-width:180px}
 .timeline-bar{background:#426895;color:#fff;font-weight:bold}
 @media(max-width:700px){.beta2-board{display:grid;grid-template-columns:1fr;overflow:visible}.beta2-board .column{min-width:0}.task-check{padding:14px}.timeline-scroll{max-width:calc(100vw - 32px)}}
+
+/* Beta 3: two primary views, less card chrome, clear next action */
+#preview-bar{display:inline-flex;align-items:center;gap:6px}
+#preview-bar select{max-width:230px;min-width:170px}
+#nav{gap:8px}
+#nav button{min-width:100px}
+.next-task{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#202d48;border:1px solid #5b81b6;border-radius:12px;padding:12px 16px;margin:12px 0}
+.next-task p{margin:4px 0;font-size:1.02rem}
+details summary{cursor:pointer;font-weight:600;padding:8px 2px}
+details[open] summary{margin-bottom:8px}
+.timeline-ready{background:#4979ae}.timeline-in-progress{background:#be8b39}.timeline-done{background:#28794c}.timeline-review{background:#8255a0}.timeline-waiting{background:#9b6345}
+.beta2-board .record{padding:12px;min-height:92px}
+.beta2-board .record strong{font-size:1.04rem}
+@media(max-width:700px){#preview-bar{flex:1 1 auto}#preview-bar select{width:100%;max-width:none}.next-task{padding:10px}.next-task p{font-size:.92rem}}
+.timeline-daily{min-width:1180px}
+.timeline-daily th,.timeline-daily td{padding:6px;min-width:45px}
+.timeline-last-confirmed,.timeline-queued{background:#596276;color:#fff}
+.timeline-bar{border-radius:0}

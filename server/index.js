@@ -28,7 +28,7 @@ export function makeServer(store,{hosts=[]}={}){
   if(!hostAllowed(req.headers.host,hosts))return json(res,400,{error:"Hub host not authorized; add trusted hostname to JIGGAPLAN_ALLOWED_HOSTS"});
   let url;try{url=new URL(req.url,"http://localhost");}catch{return json(res,400,{error:"Invalid path"});}
   const path=url.pathname,method=req.method;
-  if(path==="/health")return json(res,200,{status:"ok",version:"0.0.1-beta.2"});
+  if(path==="/health")return json(res,200,{status:"ok",version:"0.0.1-beta.3"});
   if(path.startsWith("/api/")){
    const supplied=req.headers.origin;
    const native=supplied===originNative||supplied===originNativeSecure;
@@ -56,6 +56,7 @@ export function makeServer(store,{hosts=[]}={}){
     if(path==="/api/accounts"&&method==="POST")return json(res,201,{account:store.createAccount(actor,await readJson(req))});
     if(path==="/api/accounts/disable"&&method==="POST"){store.disableAccount(actor,(await readJson(req)).username);return json(res,200,{ok:true});}
     if(path==="/api/export"&&method==="GET")return json(res,200,store.export(actor));
+    if(path==="/api/reset-sample"&&method==="POST")return json(res,200,store.resetSample(actor,await readJson(req)));
     if(path==="/api/restore"&&method==="POST"){const b=await readJson(req,25*1024*1024);return json(res,200,store.restore(actor,b.backup,b.confirm));}
     return json(res,404,{error:"Unknown API endpoint"});
    }catch(e){const status=e instanceof StoreError?e.status:500;return json(res,status,{error:status===500?"Hub could not complete request":e.message});}

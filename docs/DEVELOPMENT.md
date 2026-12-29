@@ -67,3 +67,9 @@ any deployment decision. No remote installation into school systems.
 ## Beta 1 disk upgrade regression
 
 For exact migration test, unpack the v0.0.1-beta.1 source archive into a separate directory, then use `BETA1_SOURCE=/absolute/path/to/beta1 npm test`. This instantiates and populates the actual old Store, reopens the same disk with Beta 2 and checks account, revision, audit, approval, retry and pending-operation preservation.
+
+For Beta 3 run `BETA2_SOURCE=/absolute/path/beta2 npm test` to validate actual
+Beta 2 storage, accounts, prior revisions, explicit reset and stale operations.
+Browser test exercises the reset backup download, role previews, timeline,
+student checklist and offline conflict. Android source is intentionally
+unchanged from Beta 2, so the Android build guard refuses Beta 3.

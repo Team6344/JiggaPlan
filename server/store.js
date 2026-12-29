@@ -51,7 +51,7 @@ function validateRef(record,records){
  const visited=new Set(),stack=[...record.links];while(stack.length){const key=stack.pop();if(key===record.id)fail("Circular prerequisite");if(visited.has(key))continue;visited.add(key);stack.push(...(records.find(x=>x.id===key)?.links||[]));}
 }
 export class Store{
- constructor(file,{adminPassword,demo=false}={}){
+ constructor(file,{adminPassword,demo=false,sampleProvider=fictionalSample}={}){
   if(file!==":memory:")mkdirSync(dirname(file),{recursive:true});
   this.db=new DatabaseSync(file);
   this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=4000;");
@@ -67,10 +67,35 @@ export class Store{
    this.tx(()=>{
     this.db.prepare("INSERT INTO accounts VALUES(?,?,?,?,1)").run("coach","admin","",hashed);
     this.setMeta("epoch",randomUUID());
-    if(demo)for(const sample of fictionalSample()){const fields=normalizeFields(sample);const record={...fields,rev:1,status:"draft",approvalBasis:{},updated:now()};this.putRecord(record);this.event(record,"system","seed","Fictional training example");}
+    if(demo)this.seedSample(sampleProvider(),"system");
    });
   }
   if(!this.epoch())fail("Database requires recovery",500);
+ }
+ seedSample(samples,actor){
+  const rows=samples.map(sample=>({...normalizeFields(sample),rev:1,status:["in-progress","approved","submitted"].includes(sample.seedStatus)?sample.seedStatus:"draft",approvalBasis:{},updated:now()}));
+  if(rows.length>MAX_RECORDS||new Set(rows.map(r=>r.id)).size!==rows.length)fail("Sample records invalid",409);
+  for(const r of rows)validateRef(r,rows);
+  for(const r of rows){if(r.status==="approved"&&(r.kind!=="task"||needsReview(r)||r.links.length||!validApproval(r,rows)))fail("Invalid completed fictional task",409);this.putRecord(r);this.event(r,actor,"seed","Fictional Beta 3 sample, not an actual approval or completed job");}
+ }
+ resetSample(actor,data){
+  if(actor.role!=="admin"||data?.confirm!=="RESET SAMPLE DATA")fail("Admin confirmation required",403);
+  return this.tx(()=>{
+   if(data.epoch!==this.epoch()||data.cursor!==this.cursor())fail("Data changed since backup. Export again and confirm.",409);
+   const sample=fictionalSample(),known=new Set(sample.map(r=>r.id));
+   for(const a of this.db.prepare("SELECT DISTINCT workspace FROM accounts WHERE role='lead'").all()){
+    if(!a.workspace)continue;
+    id(a.workspace);
+    if(known.has(a.workspace)){if(sample.find(r=>r.id===a.workspace)?.kind!=="workspace")fail("A custom workspace ID conflicts with the sample; back up and rename it first",409);continue;}
+    const previous=this.get(a.workspace);
+    sample.push({id:a.workspace,kind:"workspace",seasonId:"season-demo",title:previous?.kind==="workspace"?previous.title:"Retained workspace",workspaceId:"",projectId:""});
+    known.add(a.workspace);
+   }
+   this.db.exec("DELETE FROM records; DELETE FROM events; DELETE FROM ops; DELETE FROM sqlite_sequence WHERE name='events';");
+   this.setMeta("epoch",randomUUID());
+   this.seedSample(sample,actor.username);
+   return {epoch:this.epoch(),cursor:this.cursor(),records:this.records()};
+  });
  }
  close(){this.db.close();}
  tx(f){this.db.exec("BEGIN IMMEDIATE");try{const v=f();this.db.exec("COMMIT");return v;}catch(e){this.db.exec("ROLLBACK");throw e;}}
@@ -197,7 +222,7 @@ export class Store{
  }
  export(actor){
   if(actor.role!=="admin")fail("Admin only",403);
-  return{format:"jiggaplan-lab-backup-v1",records:this.records(),events:this.db.prepare("SELECT seq,record_id,actor,action,stamp,json,reason FROM events ORDER BY seq").all(),exportedAt:now()};
+  return{format:"jiggaplan-lab-backup-v1",records:this.records(),events:this.db.prepare("SELECT seq,record_id,actor,action,stamp,json,reason FROM events ORDER BY seq").all(),exportedAt:now(),epoch:this.epoch(),cursor:this.cursor()};
  }
  restore(actor,data,confirm){
   if(actor.role!=="admin"||confirm!=="REPLACE TEST DATA")fail("Admin explicit restore confirmation required",403);

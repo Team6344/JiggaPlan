@@ -4,8 +4,8 @@ import { SyncEngine,apiFactory,hubUrl,stateKey } from "./sync.js";
 const $=id=>document.getElementById(id);
 const native=location.hostname==="appassets.androidplatform.net";
 const pointer="jiggaplan.active.v1";
-let engine=null,request=null,account=null,view="dashboard",filters={season:"",workspace:"",project:""},statusMessage="Offline cache · connect to Hub",lastSync="",busy=false,modalContext="",hubConfirmed=false,boardSort="due",timelineOffset=0,previewWorkspace="",savedAdminFilters=null;
-const labelMap={dashboard:"Dashboard",task:"Task board",timeline:"Timeline",requirement:"Requirements",decision:"Decisions",handoff:"Handoffs",test:"Tests / evidence",gate:"Gates",meeting:"Meetings",admin:"Admin"};
+let engine=null,request=null,account=null,view="task",filters={season:"",workspace:"",project:""},statusMessage="Offline cache · connect to Hub",lastSync="",busy=false,modalContext="",hubConfirmed=false,boardSort="due",timelineOffset=0,timelineMode="days",previewWorkspace="",savedAdminFilters=null;
+const labelMap={task:"Board",timeline:"Timeline",admin:"Settings"};
 const kindLabel={season:"Season",workspace:"Workspace / subteam",project:"Project",task:"Task",requirement:"Requirement",decision:"Concept decision",handoff:"Handoff",test:"Inspection / test evidence",gate:"Engineering gate",meeting:"Meeting"};
 const make=(tag,attrs={},...children)=>{let node=document.createElement(tag);for(const [k,v]of Object.entries(attrs)){if(v===null||v===undefined)continue;if(k==="class")node.className=v;else if(k==="text")node.textContent=v;else if(k.startsWith("on"))node.addEventListener(k.slice(2),v);else if(k==="disabled"||k==="hidden"||k==="checked"||k==="selected"){node[k]=!!v;}else node.setAttribute(k,String(v));}for(const c of children.flat()){if(c===null||c===undefined)continue;node.append(c instanceof Node?c:document.createTextNode(String(c)));}return node;};
 const btn=(text,fn,cls="",disabled=false)=>make("button",{type:"button",class:cls,disabled,onclick:fn},text);
@@ -58,7 +58,7 @@ function connect(hub,username,initial={}){
  let current;request=apiFactory(hub,()=>current?.state.token);
  current=new SyncEngine({storage:localStorage,key,initial:{hub,username,...initial},request,notify:()=>{if(engine===current){account=current.state.account;render();}}});
  engine=current;account=engine.state.account;localStorage.setItem(pointer,JSON.stringify({hub,username,key}));
- $("login").hidden=true;$("shell").hidden=false;view=account?.role==="lead"?"task":"dashboard";filters={season:"",workspace:account?.role==="lead"?account.workspaceId:"",project:""};statusMessage="Cached workspace · sync to verify";render();
+ $("login").hidden=true;$("shell").hidden=false;view="task";filters={season:"",workspace:account?.role==="lead"?account.workspaceId:"",project:""};statusMessage="Cached workspace · sync to verify";render();
 }
 async function syncNow(){
  if(!engine||busy)return;
@@ -104,39 +104,46 @@ function render(){
  $("sync-now").disabled=busy||!s.token;$("sync-now").textContent=busy?"Syncing…":"Sync now";
  $("lock").textContent=s.token?"Sign out":"Sign in again";
  const nav=$("nav");nav.replaceChildren();
- for(const [v,name]of Object.entries(labelMap)){if(v==="admin"&&(account.role!=="admin"||preview)||v==="timeline"&&(!canApprove(account)||preview))continue;nav.append(btn(name,()=>{view=v;render();},view===v?"active":""));}
+ for(const [v,name]of Object.entries(labelMap)){if(v==="admin"&&(account.role==="lead"||preview))continue;nav.append(btn(name,()=>{view=v;render();},view===v?"active":""));}
  const fs=$("filters");fs.replaceChildren();
+ const previewBar=$("preview-bar");previewBar.replaceChildren();
  if(account.role==="admin"){
-  if(preview)fs.append(btn("Return to Admin",()=>{previewWorkspace="";filters=savedAdminFilters||{season:"",workspace:"",project:""};savedAdminFilters=null;view="admin";render();},"primary"),make("p",{class:"warning"},"Read-only preview · "+title(previewWorkspace)+". Sign in as actual test lead to perform actions."));
-  else{const select=choose([["","Choose workspace"],...active("workspace").map(w=>[w.id,w.title])],"",{"aria-label":"Preview Student View"});select.addEventListener("change",()=>{if(!select.value)return;savedAdminFilters={...filters};previewWorkspace=select.value;filters={season:byId(records(),previewWorkspace)?.seasonId||"",workspace:previewWorkspace,project:""};view="task";render();});fs.append(field("Preview Student View",select));}
+  if(preview)previewBar.append(btn("Return to Admin",()=>{previewWorkspace="";filters=savedAdminFilters||{season:"",workspace:"",project:""};savedAdminFilters=null;view="task";render();},"primary"));
+  else{const select=choose([["","Preview student view"],...active("workspace").map(w=>[w.id,w.title])],"",{"aria-label":"Preview Student View"});select.addEventListener("change",()=>{if(!select.value)return;savedAdminFilters={...filters};previewWorkspace=select.value;filters={season:byId(records(),previewWorkspace)?.seasonId||"",workspace:previewWorkspace,project:""};view="task";render();});previewBar.append(select);}
  }
- const seasons=active("season");if(filters.season&&!seasons.some(x=>x.id===filters.season))filters.season="";
+ if(preview)fs.append(make("p",{class:"warning"},"Read-only student preview · "+title(previewWorkspace)));
+
+ const seasons=active("season");if(filters.season&&!seasons.some(x=>x.id===filters.season))filters.season="";if(seasons.length===1&&!filters.season)filters.season=seasons[0].id;
  const ws=active("workspace").filter(r=>!filters.season||r.seasonId===filters.season),ps=active("project").filter(r=>!filters.season||r.seasonId===filters.season);
- if(filters.workspace&&!ws.some(x=>x.id===filters.workspace))filters.workspace="";
+ if(filters.workspace&&ws.length&&!ws.some(x=>x.id===filters.workspace))filters.workspace=account.role==="lead"?account.workspaceId:preview?previewWorkspace:"";
  if(filters.project&&!ps.some(x=>x.id===filters.project))filters.project="";
  for(const [name,key,items]of [["Season","season",seasons],["Workspace","workspace",ws],["Project","project",ps]]){
+  if(key==="season"&&seasons.length===1)continue;
   const select=choose([["","All "+name.toLowerCase()+"s"],...items.map(x=>[x.id,x.title])],filters[key],{"aria-label":name});
-  select.addEventListener("change",()=>{filters[key]=select.value;if(key==="season"){filters.workspace=preview?previewWorkspace:account.role==="lead"?account.workspaceId:"";filters.project="";timelineOffset=0;}render();});fs.append(field(name,select));
+  select.addEventListener("change",()=>{filters[key]=select.value;if(key==="season"){filters.workspace=preview?previewWorkspace:account.role==="lead"?account.workspaceId:"";filters.project="";}timelineOffset=0;render();});fs.append(field(name,select));
  }
- fs.hidden=view==="admin"&&account.role!=="admin";
+ fs.hidden=view==="admin";
  const content=$("content");content.replaceChildren();
  if(s.conflicts.length&&!preview)content.append(conflictsPanel());
  if(s.queue.length&&!preview)content.append(box("Queued on this device",text("Edits are saved locally, not yet accepted by the Hub. Approval remains pending until the Hub confirms."),...s.queue.map(q=>make("div",{class:"row"},chip(q.action,"pending"),make("span",{},q.fields?.title||title(q.recordId)),btn("Details",()=>queueDetail(q))))));
  if(view==="dashboard"){content.append(dashboard());return;}
- if(view==="admin"&&account.role==="admin"&&!preview){content.append(adminPage());return;}
- if(view==="timeline"&&canApprove(account)){content.append(timeline());return;}
- const kind=WORK.includes(view)?view:"task";
- const top=make("div",{class:"row"},make("h2",{},labelMap[kind]),btn("+ New "+kindLabel[kind],()=>editor(null,kind),"primary",!engine.state.epoch||!!previewWorkspace));
+ if(view==="admin"&&!preview&&account.role!=="lead"){content.append(adminPage());return;}
+ if(view==="timeline"){content.append(timeline());return;}
+ const kind="task";
+ const top=make("div",{class:"row"},make("h2",{},(labelMap[kind]||kindLabel[kind])),btn("+ New "+kindLabel[kind],()=>editor(null,kind),"primary",!engine.state.epoch||!!previewWorkspace));
  content.append(top);
  const list=visible(kind);
  if(kind==="task"){
   const sort=choose([["due","Due date"],["title","Title"],["workspace","Workspace"]],boardSort,{"aria-label":"Sort tasks"});
   sort.addEventListener("change",()=>{boardSort=sort.value;render();});
-  content.append(make("div",{class:"row"},field("Sort tasks",sort),text("Waiting → Ready → In progress → Review (only when required) → Done. Tap a task to check off work or act.")));
+  content.append(make("div",{class:"row compact"},field("Sort tasks",sort),text("Tap a task to see what to do.")));
   const group=["Waiting","Ready","In progress","Review","Done"];
   const actual=r=>{if(!r.isIdea&&(hasPendingDependency(r)&&validApproval(r,records())||validApproval(r,records())&&!hubConfirmed))return "Waiting";return boardStatus(r,records());};
+  const next=list.filter(r=>["Ready","In progress"].includes(actual(r))&&!r.isIdea).sort((a,b)=>(actual(a)==="In progress"?0:1)-(actual(b)==="In progress"?0:1)||sortByDue(a,b));
+  if(next.length)content.append(make("section",{class:"next-task"},make("div",{},make("strong",{},"Next up"),make("p",{},next[0].title+" · "+title(next[0].workspaceId))),btn("Open task",()=>detail(next[0].id),"primary")));
+  else content.append(make("p",{class:"small"},"No ready tasks in this view. Check Waiting for what needs to happen first."));
   const board=make("div",{class:"board beta2-board"});for(const name of group){const rows=list.filter(r=>actual(r)===name);const column=make("section",{class:"column","data-column":name},make("h3",{},name+" · "+rows.length));for(const r of rows)column.append(recordCard(r));if(!rows.length)column.append(make("p",{class:"small"},"No work"));board.append(column);}content.append(board);
-  const ideas=list.filter(r=>r.isIdea);content.append(box("Idea backlog · not committed work",text("Optional ideas stay out of the committed board. Edit an idea to commit it."),...ideas.map(recordCard),ideas.length?null:text("No ideas.")));
+  const ideas=list.filter(r=>r.isIdea);if(ideas.length)content.append(make("details",{class:"panel"},make("summary",{},"Optional ideas ("+ideas.length+")"),...ideas.map(recordCard)));
 
  }else if(kind==="meeting"){
   for(const phase of ["before","during","after"]){const items=list.filter(r=>r.phase===phase);content.append(box(phase+" meeting",...items.map(recordCard),items.length?null:text("No items"))); }
@@ -146,15 +153,16 @@ function recordCard(r){
  const q=pending(r),state=displayStatus(r),task=r.kind==="task";
  const progress=r.checklist?.length?String(r.checklist.filter(c=>c.done).length)+"/"+r.checklist.length+" checklist":"No checklist";
  const wait=task&&boardStatus(r,records())==="Waiting"?startReasons(r,records()):[];if(task&&r.status==="approved"&&!validApproval(r,records()))wait.push("Prior completion stale; inspect and restart.");
- return make("button",{type:"button",class:"record","data-status":state,"data-pending":!!q,onclick:()=>{if(q&&r.rev===0){if(!previewWorkspace)queueDetail(q);return;}detail(r.id);}},make("strong",{},r.title),make("div",{},r.kind==="requirement"?chip(r.priority):null,chip(task?(q?"Queued":boardStatus(r,records())==="Done"&&state!=="approved"?"Last confirmed done":boardStatus(r,records())):state,q?"pending":state),r.due?chip("Due "+r.due):null),make("p",{class:"small"},metadata(r)),task?make("div",{class:"progress-label"},progress):null,...wait.slice(0,3).map(x=>make("p",{class:"small waiting-reason"},x)),!task&&r.blocker?make("p",{class:"small"},"Blocked: "+r.blocker):null);
+ return make("button",{type:"button",class:"record","data-status":state,"data-pending":!!q,onclick:()=>{if(q&&r.rev===0){if(!previewWorkspace)queueDetail(q);return;}detail(r.id);}},make("strong",{},r.title),make("div",{},r.kind==="requirement"?chip(r.priority):null,task?(q?chip("Queued","pending"):state==="cached-approved"?chip("Last confirmed done"):null):chip(state),r.due?chip("Due "+r.due):null),make("p",{class:"small"},task?[title(r.workspaceId),r.projectId?title(r.projectId):""].filter(Boolean).join(" · "):metadata(r)),task?make("div",{class:"progress-label"},progress):null,...wait.slice(0,3).map(x=>make("p",{class:"small waiting-reason"},x)),!task&&r.blocker?make("p",{class:"small"},"Blocked: "+r.blocker):null);
 }
 function shiftDate(day,days){const d=new Date(day+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);}
 function timeline(){
- const items=records().filter(r=>["task","gate","handoff"].includes(r.kind)&&filtered(r)&&!r.isIdea).sort(sortByDue);
- const dates=items.map(r=>r.startDate).filter(Boolean).sort(),anchor=dates[0]||new Date().toISOString().slice(0,10),start=shiftDate(anchor,timelineOffset*56),weeks=Array.from({length:8},(_,i)=>shiftDate(start,i*7));
- const wrap=make("section",{},make("h2",{},"Season timeline"),text("Planning view · week-by-week dates and overlapping shared resources. Identical task IDs as the board, not an automatic optimizer. One named resource is treated as capacity one."),make("div",{class:"row"},btn("← Earlier",()=>{timelineOffset--;render();}),chip(start+" → "+shiftDate(start,55)),btn("Later →",()=>{timelineOffset++;render();}),btn("First dates",()=>{timelineOffset=0;render();})));
- const table=make("table",{class:"timeline-table"},make("thead",{},make("tr",{},make("th",{},"Work / schedule"),...weeks.map(w=>make("th",{},w.slice(5))),make("th",{},"Dependencies / warnings"))));
- const tb=make("tbody");for(const r of items){if(!r.startDate)continue;const end=scheduleEnd(r),warnings=scheduleWarnings(r,records());tb.append(make("tr",{},make("th",{},btn(r.title,()=>detail(r.id)),make("div",{class:"small"},metadata(r)),make("div",{class:"small"},r.startDate+" → "+end+(r.resourceName?" · "+r.resourceName:""))),...weeks.map(w=>make("td",{class:r.startDate<=shiftDate(w,6)&&end>=w?"timeline-bar":""},r.startDate<=shiftDate(w,6)&&end>=w?(r.milestone||r.kind==="gate"?"◆":"■"):"")),make("td",{},...r.links.map(id=>make("div",{class:"small"},"After "+title(id))),...warnings.map(w=>make("div",{class:"waiting-reason"},w)))));}
+ const items=records().filter(r=>["task","gate","handoff"].includes(r.kind)&&filtered(r)&&!r.isIdea).sort((a,b)=>title(a.workspaceId).localeCompare(title(b.workspaceId))||(a.startDate||"9999").localeCompare(b.startDate||"9999")||sortByDue(a,b));
+ const step=timelineMode==="days"?1:7,columns=timelineMode==="days"?14:8,span=step*columns;const dates=items.map(r=>r.startDate).filter(Boolean).sort(),anchor=dates[0]||new Date().toISOString().slice(0,10),start=shiftDate(anchor,timelineOffset*span),weeks=Array.from({length:columns},(_,i)=>shiftDate(start,i*step));
+ const timelineStatus=r=>pending(r)||hasPendingDependency(r)?"Queued":validApproval(r,records())&&!hubConfirmed?"Last confirmed":boardStatus(r,records());
+ const wrap=make("section",{},make("h2",{},"Season timeline"),text("See when work happens, what runs together and what must finish first."),make("div",{class:"row"},btn("← Earlier",()=>{timelineOffset--;render();}),chip(start+" → "+shiftDate(start,span-1)),btn("Later →",()=>{timelineOffset++;render();}),btn("First dates",()=>{timelineOffset=0;render();}),btn(timelineMode==="days"?"Weeks":"Days",()=>{timelineMode=timelineMode==="days"?"weeks":"days";timelineOffset=0;render();})));
+ const table=make("table",{class:"timeline-table "+(timelineMode==="days"?"timeline-daily":"")},make("thead",{},make("tr",{},make("th",{},"Workspace / task"),...weeks.map(w=>make("th",{},w.slice(5))),make("th",{},"Waits for"))));
+ const tb=make("tbody");for(const r of items){if(!r.startDate)continue;const end=scheduleEnd(r),warnings=scheduleWarnings(r,records());tb.append(make("tr",{},make("th",{},btn(r.title,()=>detail(r.id)),make("div",{class:"small"},title(r.workspaceId)+" · "+timelineStatus(r)),make("div",{class:"small"},r.startDate+" → "+end+(r.resourceName?" · "+r.resourceName:""))),...weeks.map(w=>make("td",{class:r.startDate<=shiftDate(w,step-1)&&end>=w?"timeline-bar timeline-"+timelineStatus(r).replace(" ","-").toLowerCase():""},r.startDate<=shiftDate(w,step-1)&&end>=w?(r.milestone||r.kind==="gate"?"◆":""):"")),make("td",{},...r.links.map(id=>make("div",{class:"small"},"→ "+title(id)+(validApproval(byId(records(),id),records())?" ✓":""))),...warnings.map(w=>make("div",{class:"waiting-reason"},w)))));}
  table.append(tb);wrap.append(make("div",{class:"timeline-scroll"},table));const unscheduled=items.filter(r=>!r.startDate);wrap.append(box("Unscheduled committed work",text("Open a record to assign start date, duration and resource."),...unscheduled.map(recordCard),unscheduled.length?null:text("All scheduled.")));return wrap;
 }
 function dashboard(){
@@ -185,13 +193,15 @@ function conflictDetail(c){
 function detail(id){
  const r=byId(records(),id);if(!r)return;
  const q=pending(r),cf=conflicts(r),status=effectiveStatus(r,records()),basis=Object.fromEntries(r.links.map(k=>[k,byId(records(),k)?.rev||0]));
- const body=make("div",{},make("div",{class:"row"},chip(displayStatus(r),displayStatus(r)),chip("Revision "+r.rev),r.kind==="requirement"?chip(r.priority):null,q?chip("Queued: "+q.action,"pending"):null),text(metadata(r)),text(r.details));
- const info=make("dl");for(const [k,v]of [["Due",r.due],["Scheduled start",r.startDate],["Scheduled finish",scheduleEnd(r)],["Resource",r.resourceName?(r.resourceName+(r.resourceReady===false?" · unavailable":" · available")):""],["Acceptance criteria",r.acceptance],["Evidence / test notes",r.evidence],["Blocker",r.blocker],["Drawing / release revision",r.revisionLabel],["Recipient",r.recipientId?title(r.recipientId):""],["Meeting phase",r.kind==="meeting"?r.phase:""]])if(v)info.append(make("dt",{},k),make("dd",{},v));body.append(info);
+ const body=make("div",{},make("div",{class:"row"},chip(r.kind==="task"&&!q?(validApproval(r,records())&&!hubConfirmed?"Last confirmed done":boardStatus(r,records())):displayStatus(r),displayStatus(r)),r.kind==="requirement"?chip(r.priority):null,q?chip("Queued: "+q.action,"pending"):null),text(r.kind==="task"?[title(r.workspaceId),r.projectId?title(r.projectId):""].filter(Boolean).join(" · "):metadata(r)));
+ const info=make("dl");for(const [k,v]of [["Due",r.due],["What done looks like",r.acceptance],["Blocker",r.blocker],["Resource",r.resourceName?(r.resourceName+(r.resourceReady===false?" · unavailable":" · available")):""]])if(v)info.append(make("dt",{},k),make("dd",{},v));body.append(info);
+ const advanced=make("details",{class:"panel"},make("summary",{},"Details & history"),text("Revision "+r.rev),r.details?text(r.details):null,r.evidence?text("Evidence: "+r.evidence):null,r.revisionLabel?text("Release revision: "+r.revisionLabel):null,r.startDate?text(r.startDate+" → "+scheduleEnd(r)):null,r.recipientId?text("Receiving workspace: "+title(r.recipientId)):null);
+
  if(r.checklist.length)body.append(make("h3",{},"Checklist · "+r.checklist.filter(c=>c.done).length+"/"+r.checklist.length),...r.checklist.map((c,i)=>make("label",{class:"task-check"},make("input",{type:"checkbox",checked:c.done,disabled:!!previewWorkspace||!!q||!!cf.length||!canEdit(account,r)||["approved","submitted"].includes(r.status),onchange:async e=>{try{engine.enqueue("checklist",r.id,{checklistIndex:i,checked:e.target.checked},"",{baseRev:r.rev});detail(r.id);await syncNow();if(modalContext===r.id)detail(r.id);}catch(err){say(err.message);detail(r.id);}}}),c.text)));
- if(r.links.length)body.append(make("h3",{},"Required prerequisites"),...r.links.map(k=>btn(title(k)+" · "+(validApproval(byId(records(),k),records())?"complete":"pending"),()=>detail(k))));
- if(r.traceIds.length)body.append(make("h3",{},"Related evidence / traceability"),...r.traceIds.map(k=>btn(title(k),()=>detail(k))));
- const inverse=records().filter(x=>x.traceIds?.includes(r.id)||x.links?.includes(r.id));if(inverse.length)body.append(make("h3",{},"Linked from"),...inverse.map(x=>btn(x.title,()=>detail(x.id))));
- if(WORK.includes(r.kind)){const reasons=readiness(r,records());if(reasons.length)body.append(box(r.kind==="task"?"Before completion":"Approval prerequisites",...reasons.map(text)));}
+ if(r.links.length)body.append(make("h3",{},"Waiting for / depends on"),...r.links.map(k=>btn(title(k)+" · "+(validApproval(byId(records(),k),records())?"complete":"pending"),()=>detail(k))));
+ if(r.traceIds.length)advanced.append(make("h3",{},"Related evidence / traceability"),...r.traceIds.map(k=>btn(title(k),()=>detail(k))));
+ const inverse=records().filter(x=>x.traceIds?.includes(r.id)||x.links?.includes(r.id));if(inverse.length)advanced.append(make("h3",{},"Linked from"),...inverse.map(x=>btn(x.title,()=>detail(x.id))));
+ if(WORK.includes(r.kind)){const reasons=readiness(r,records());if(reasons.length&&r.status==="in-progress")body.append(make("p",{class:"small"},reasons.join(" · ")));}
  const actions=make("div",{class:"actions"});
  async function act(action,reason=""){try{engine.enqueue(action,r.id,{},reason,{baseRev:r.rev,reviewBasis:basis});if(["start","complete"].includes(action)){detail(r.id);await syncNow();if(modalContext===r.id)detail(r.id);}else{closeModal();await syncNow();}}catch(e){say(e.message);}}
  if(!previewWorkspace&&!q&&!cf.length){
@@ -208,13 +218,13 @@ function detail(id){
  body.append(actions);
  if(q)body.append(text("Queued operation awaits Hub acknowledgment. No further action on this record until resolved."));
  if(cf.length&&!previewWorkspace)body.append(btn("Review unresolved conflict",()=>conflictDetail(cf[0])));
- const h=make("div",{},make("h3",{},"Revision history"),text("Load from Hub when connected."));body.append(h);
+ const h=make("div",{},make("h3",{},"Revision history"),text("Load from Hub when connected."));advanced.append(h);body.append(advanced);
  openModal(r.title,body,r.id);
  async function loadHistory(){
   try{const history=await request("/api/history?id="+encodeURIComponent(r.id));if(modalContext!==r.id)return;h.replaceChildren(make("h3",{},"Revision history (latest 100)"));for(const x of history.events)h.append(make("div",{class:"history-row"},make("strong",{},"r"+x.record.rev+" · "+x.action+" · "+x.actor),text(x.stamp+" · "+x.record.status+(x.reason?" · "+x.reason:""))));}
   catch{if(modalContext===r.id)h.replaceChildren(make("h3",{},"Revision history"),text("Hub offline; current revision is cached. Reconnect to view full audit history."));}
  }
- h.append(btn("Load history",loadHistory));loadHistory();
+ h.append(btn("Load history",loadHistory));advanced.addEventListener("toggle",()=>{if(advanced.open)loadHistory();});
 }
 function reasonPrompt(name,callback){
  const input=make("textarea",{required:true,maxlength:500,placeholder:"Reason required"});
@@ -223,18 +233,20 @@ function reasonPrompt(name,callback){
 function editor(existing,kind){
  if(previewWorkspace){say("Read-only student preview. Return to Admin or sign in as a lead.");return;}
  const r=existing||{kind,seasonId:filters.season||active("season")[0]?.id||"",workspaceId:account.role==="lead"?account.workspaceId:filters.workspace,projectId:filters.project,priority:"Should",phase:"before",checklist:[],links:[],traceIds:[]};
- const form=make("form",{class:"form-grid"}),fields={};
- const add=(key,name,control,full=false)=>{fields[key]=control;form.append(make("div",{class:full?"full":""},field(name,control)));};
+ const form=make("form",{class:"form-grid"}),fields={},advanced=make("details",{class:"full panel"},make("summary",{},"Advanced options")),advForm=make("div",{class:"form-grid"});
+ advanced.append(advForm);
+ const advancedKeys=new Set(["durationDays","milestone","resourceName","resourceReady","isIdea","revisionLabel","details","blocker","evidence","phase"]);
+ const add=(key,name,control,full=false)=>{fields[key]=control;control.setAttribute("aria-label",name);(kind==="task"&&advancedKeys.has(key)?advForm:form).append(make("div",{class:full?"full":""},field(name,control)));};
  const inp=(v,max=160)=>make("input",{value:v||"",maxlength:max});
  const area=(v,max=4096)=>make("textarea",{maxlength:max},v||"");
- add("title","Title",inp(r.title),true);
+ add("title","Task name",inp(r.title),true);
  let season=choose([["","Choose season"],...active("season").map(x=>[x.id,x.title])],r.seasonId||"");let ws=choose([],r.workspaceId||""),project=choose([],r.projectId||""),recipient=choose([],r.recipientId||"");
- if(kind!=="season")add("seasonId","Season",season);
+ if(kind!=="season"&&(kind!=="task"||active("season").length!==1))add("seasonId","Season",season);
  if(!["season","workspace"].includes(kind))add("workspaceId","Workspace",ws);
  if(WORK.includes(kind))add("projectId","Project (optional)",project);
  if(kind==="handoff")add("recipientId","Receiving workspace",recipient);
  if(WORK.includes(kind)){
-  add("due","Deadline",make("input",{type:"date",value:r.due||""}));
+  add("due","Due date",make("input",{type:"date",value:r.due||""}));
   if(kind==="requirement")add("priority","Capability priority (Must / Should / Could)",choose(PRIORITIES.map(x=>[x,x]),r.priority||"Should"));
   if(["task","gate","handoff"].includes(kind)){
    add("startDate","Planned start",make("input",{type:"date",value:r.startDate||""}));
@@ -245,20 +257,23 @@ function editor(existing,kind){
   }
   if(kind==="task"){
    add("isIdea","Optional idea (not committed)",make("input",{type:"checkbox",checked:!!r.isIdea}));
-   add("requiresReview","Formal mentor review required",make("input",{type:"checkbox",checked:!!r.requiresReview,disabled:!!r.requiresReview&&!canApprove(account)}));
+   add("requiresReview","Mentor signoff required",make("input",{type:"checkbox",checked:!!r.requiresReview,disabled:!!r.requiresReview&&!canApprove(account)}));
   }
   add("revisionLabel","Drawing / release revision",inp(r.revisionLabel,80));
   if(kind==="meeting")add("phase","Meeting phase",choose([["before","Before meeting"],["during","During meeting"],["after","After meeting"]],r.phase||"before"));
  }
  add("details",kind==="decision"?"Options, trade-offs and rationale":"Details",area(r.details),true);
  if(WORK.includes(kind)){
-  add("acceptance","Acceptance criteria",area(r.acceptance),true);
+  add("acceptance","What done looks like",area(r.acceptance),true);
   add("blocker","Blocker (leave blank when clear)",inp(r.blocker,500),true);
   add("evidence","Evidence / test result (text or locally assigned document reference)",area(r.evidence),true);
-  add("checklist","Checklist items — one item per line (tick off from task view)",area((r.checklist||[]).map(c=>c.text).join("\n"),6000),true);
+  add("checklist","Checklist · one step per line",area((r.checklist||[]).map(c=>c.text).join("\n"),6000),true);
  }
  const prerequisites=make("div",{class:"link-picker"}),trace=make("div",{class:"link-picker"});
- if(WORK.includes(kind)){form.append(make("div",{class:"full"},make("h3",{},"Required prerequisites (complete before this task)"),prerequisites),make("div",{class:"full"},make("h3",{},"Related requirement / test / work traceability (not gating)"),trace));}
+ if(WORK.includes(kind)){
+ const dep=make("details",{class:"full panel"},make("summary",{},"Depends on other work"),prerequisites);if(r.links?.length)dep.open=true;form.append(dep);
+ (kind==="task"?advForm:form).append(make("div",{class:"full"},make("h3",{},"Related records (not gating)"),trace));
+ }if(kind==="task")form.append(advanced);
  const fillSelect=(s,list,current,placeholder)=>{s.replaceChildren(make("option",{value:"",selected:!current},placeholder),...list.map(x=>make("option",{value:x.id,selected:x.id===current},x.title)));};
  function updateRefs(first=false){
   const sid=season.value||r.seasonId,selectedW=first?r.workspaceId:ws.value,selectedP=first?r.projectId:project.value,selectedR=first?r.recipientId:recipient.value;
@@ -275,7 +290,7 @@ function editor(existing,kind){
   }
  }
  season.addEventListener("change",()=>updateRefs());updateRefs(true);
- form.append(make("div",{class:"full"},make("button",{type:"submit",class:"primary"},existing?"Queue changes":"Queue new record"),btn("Cancel",closeModal)));
+ form.append(make("div",{class:"full"},make("button",{type:"submit",class:"primary"},existing?"Save changes":"Add task"),btn("Cancel",closeModal)));
  form.addEventListener("submit",e=>{
   e.preventDefault();try{
    const data={kind};
@@ -285,6 +300,7 @@ function editor(existing,kind){
    data.projectId=WORK.includes(kind)?project.value:"";data.recipientId=kind==="handoff"?recipient.value:"";
    data.links=Array.from(prerequisites.querySelectorAll("input:checked")).map(x=>x.value);
    data.traceIds=Array.from(trace.querySelectorAll("input:checked")).map(x=>x.value);
+   if(kind==="task"&&data.startDate&&data.due&&(!existing||data.startDate!==existing.startDate||data.due!==existing.due)){const days=Math.round((Date.parse(data.due)-Date.parse(data.startDate))/86400000)+1;if(days<1||days>365)throw Error("Choose a due date on or after start (maximum 365 days)");data.durationDays=days;}
    data.checklist=fields.checklist?.value.split("\n").map(s=>s.trim()).filter(Boolean).map(s=>({done:(r.checklist||[]).some(c=>c.text===s&&c.done),text:s}))||[];
    if(!data.title?.trim())throw Error("Enter a title");
    engine.enqueue(existing?"edit":"create",existing?.id||randomId(),data,"",{baseRev:existing?.rev||0});closeModal();syncNow();
@@ -293,7 +309,17 @@ function editor(existing,kind){
  openModal((existing?"Edit ":"New ")+kindLabel[kind],form);
 }
 function adminPage(){
- const wrap=make("div",{},make("h2",{},"Admin · local test Hub"));
+ const wrap=make("div",{},make("h2",{},"Settings"));
+ const legacy=make("details",{class:"panel"},make("summary",{},"Advanced / older records"),text("Previously created requirements, decisions, handoffs, gates, evidence and meetings remain available here. Linked prerequisites are also accessible from task detail."));
+ for(const kind of WORK.filter(k=>k!=="task")){const list=visible(kind);if(list.length)legacy.append(box(kindLabel[kind],...list.map(recordCard)));}
+ if(account.role!=="admin"){wrap.append(legacy);return wrap;}
+ const reset=make("section",{class:"panel"},make("h3",{},"Replace demo with Beta 3 sample"),text("Only for fictional test data. This permanently replaces all existing tasks and task history. Existing accounts and assigned workspaces are retained when possible. Back up first and resolve queued edits on every device."));
+ let backup=null;const phrase=make("input",{placeholder:"Type RESET SAMPLE DATA","aria-label":"Reset confirmation",disabled:true});const saved=make("input",{type:"checkbox",disabled:true});const go=btn("Reset to Beta 3 sample data",async()=>{try{if(!backup||!saved.checked||phrase.value!=="RESET SAMPLE DATA")throw Error("Save backup, check confirmation and type RESET SAMPLE DATA");if(engine.state.queue.length||engine.state.conflicts.length)throw Error("Resolve this device queue and conflicts first");await request("/api/reset-sample","POST",{confirm:phrase.value,epoch:backup.epoch,cursor:backup.cursor});view="task";filters={season:"",workspace:"",project:""};say("Beta 3 sample data loaded");await syncNow();}catch(e){say(e.message);}},"danger",true);
+ function enable(){go.disabled=!backup||!saved.checked||phrase.value!=="RESET SAMPLE DATA";}
+ saved.addEventListener("change",enable);phrase.addEventListener("input",enable);
+ reset.append(btn("Export current data before reset",async()=>{try{if(engine.state.queue.length||engine.state.conflicts.length)throw Error("Resolve this device queue and conflicts first");backup=await request("/api/export");download("JiggaPlan-before-Beta3-reset.json",backup);saved.disabled=false;phrase.disabled=false;enable();}catch(e){say(e.message);}},"primary"),field("I saved the backup and want to replace the fictional demo",saved),field("Confirmation",phrase),go);
+ wrap.append(reset);
+
  wrap.append(box("Configure season, subteams and projects",...["season","workspace","project"].map(kind=>make("section",{},make("div",{class:"row"},make("h3",{},kindLabel[kind]),btn("+ Add "+kindLabel[kind],()=>editor(null,kind),"primary",!engine.state.epoch||!!previewWorkspace)),...active(kind).map(recordCard)))));
  const accounts=make("div",{},text("Accounts are fictional aliases. Mentor/Admin can approve; lead can edit assigned workspace. Never use real student identities."));
  async function accountsLoad(){
@@ -308,11 +334,11 @@ function adminPage(){
   field("Restore exported JSON",upload),field("Explicit restore confirmation",confirmation),btn("Restore test dataset",async()=>{
    try{if(engine.state.queue.length)throw Error("Sync or resolve this device's queue first");if(!upload.files[0])throw Error("Choose a backup file");if(confirmation.value!=="REPLACE TEST DATA")throw Error("Type REPLACE TEST DATA");const result=await request("/api/restore","POST",{backup:JSON.parse(await upload.files[0].text()),confirm:confirmation.value});confirmation.value="";say("Hub restored; prior approvals require fresh review");await syncNow();}catch(e){say(e.message);}
   },"danger"),btn("Export local queued edits (review copy)",()=>download("JiggaPlan-local-review.json",{format:"jiggaplan-local-review-v1",records:engine.state.records,queue:engine.state.queue,conflicts:engine.state.conflicts}))));
- return wrap;
+ wrap.append(legacy);return wrap;
 }
 try{let p=JSON.parse(localStorage.getItem(pointer)),stored=p&&JSON.parse(localStorage.getItem(p.key));if(stored?.token&&stored.account){connect(p.hub,p.username);syncNow();}else showLogin();}catch(e){showLogin({},"Local cache could not be opened: "+e.message);}
 window.addEventListener("online",()=>{if(engine)syncNow();});
 window.addEventListener("offline",()=>{hubConfirmed=false;statusMessage="Offline cache · approval is last confirmed only";render();});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&engine)syncNow();});
-setInterval(()=>{if(!document.hidden&&engine?.state.token)syncNow();},15000);
+setInterval(()=>{if(!document.hidden&&engine?.state.token&&view!=="admin")syncNow();},15000);
 if(!native&&"serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("/sw.js").catch(e=>say("Offline shell cache unavailable: "+e.message));

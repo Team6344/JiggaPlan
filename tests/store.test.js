@@ -5,10 +5,11 @@ import {mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {Store} from "../server/store.js";
+import {fictionalSample as legacySample} from "./fixtures/beta2-sample.js";
 import {validApproval,effectiveStatus} from "../web/model.js";
 import {SyncEngine} from "../web/sync.js";
 let n=0;const password="fictional-password-123";
-function setup(file=":memory:"){const s=new Store(file,{adminPassword:password,demo:true});const admin=s.authenticate("coach",password).account;s.createAccount(admin,{username:"cad-lead",password,role:"lead",workspaceId:"ws-cad"});s.createAccount(admin,{username:"mentor-demo",password,role:"mentor"});return{s,admin,lead:s.authenticate("cad-lead",password).account,mentor:s.authenticate("mentor-demo",password).account};}
+function setup(file=":memory:"){const s=new Store(file,{adminPassword:password,demo:true,sampleProvider:legacySample});const admin=s.authenticate("coach",password).account;s.createAccount(admin,{username:"cad-lead",password,role:"lead",workspaceId:"ws-cad"});s.createAccount(admin,{username:"mentor-demo",password,role:"mentor"});return{s,admin,lead:s.authenticate("cad-lead",password).account,mentor:s.authenticate("mentor-demo",password).account};}
 function op(s,id,action,fields={},baseRev=s.get(id)?.rev||0,extra={}){return{opId:"test-op-"+(++n),recordId:id,action,fields,baseRev,epoch:s.epoch(),...extra};}
 function apply(s,actor,id,action,fields={},extra={}){let o=op(s,id,action,fields,s.get(id)?.rev||0,extra);return s.operate(actor,o);}
 function approve(s,actor,id){const r=s.get(id);return apply(s,actor,id,"approve",{},{reviewBasis:Object.fromEntries(r.links.map(x=>[x,s.get(x).rev]))});}
@@ -152,5 +153,49 @@ test("upgrade exact Beta1 disk, accounts, history, prior ACK and queued edits", 
   assert.equal(s.epoch(),epoch);assert.equal(s.cursor(),cursor);assert.deepEqual(s.history("d-concept"),history);assert.equal(validApproval(s.get("d-concept"),s.records()),true);
   assert.deepEqual(s.operate(lead,before),ack);assert.equal(s.authenticate("lead-upgrade",password).account.workspaceId,"ws-cad");
   assert.equal(s.operate(lead,pending).ok,true);assert.equal(s.get("t-design").priority,"Could");assert.equal(s.get("t-design").details,"Beta1 offline pending");
+ }finally{s.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test("Beta3 fresh demo is task-only with useful lane variety and date ranges",()=>{
+ const s=new Store(":memory:",{adminPassword:password,demo:true});
+ try{
+  const all=s.records(),tasks=all.filter(r=>r.kind==="task");
+  assert.equal(tasks.length,15);
+  assert.equal(all.filter(r=>["gate","handoff","meeting","requirement","decision","test"].includes(r.kind)).length,0);
+  assert.ok(tasks.every(t=>t.startDate&&t.due&&t.acceptance&&t.checklist.length));
+  for(const status of ["approved","in-progress","submitted","draft"])assert.ok(tasks.some(t=>t.status===status));
+  assert.ok(tasks.some(t=>t.links.some(k=>!validApproval(s.get(k),all))));
+  assert.ok(tasks.some(t=>t.status==="approved"&&validApproval(t,all)));
+ }finally{s.close();}
+});
+
+test("upgrade exact Beta2 disk, preserve until explicit reset, reject stale backup/ops, retain local accounts", {skip:!process.env.BETA2_SOURCE},async()=>{
+ const dir=mkdtempSync(join(tmpdir(),"jiggaplan-beta3-upgrade-")),file=join(dir,"hub.sqlite");
+ const {Store:Beta2}=await import("file://"+process.env.BETA2_SOURCE+"/server/store.js");
+ let s=new Beta2(file,{adminPassword:password,demo:true});
+ try{
+  const a=s.authenticate("coach",password).account;
+  s.createAccount(a,{username:"cad-upgrade",password,role:"lead",workspaceId:"ws-cad"});
+  assert.equal(apply(s,a,"custom-workspace","create",{kind:"workspace",title:"Mock custom",seasonId:"season-demo"}).ok,true);
+  s.createAccount(a,{username:"custom-upgrade",password,role:"lead",workspaceId:"custom-workspace"});
+  const lead=s.authenticate("cad-upgrade",password).account;
+  assert.equal(apply(s,lead,"d-concept","submit").ok,true);assert.equal(approve(s,a,"d-concept").ok,true);
+  const pending=op(s,"t-design","edit",{details:"old pending work"});
+  const epoch=s.epoch(),history=s.history("d-concept"),cursor=s.cursor();
+  s.close();s=new Store(file);
+  assert.equal(s.epoch(),epoch);assert.equal(s.cursor(),cursor);assert.deepEqual(s.history("d-concept"),history);assert.equal(validApproval(s.get("d-concept"),s.records()),true);
+  const backup=s.export(a);assert.equal(backup.records.length>0,true);
+  assert.throws(()=>s.resetSample(lead,{confirm:"RESET SAMPLE DATA",epoch,cursor}),/Admin/);
+  assert.throws(()=>s.resetSample(a,{confirm:"wrong",epoch,cursor}),/Admin/);
+  assert.throws(()=>s.resetSample(a,{confirm:"RESET SAMPLE DATA",epoch,cursor:cursor-1}),/changed/);
+  assert.ok(s.get("t-design"));
+  const result=s.resetSample(a,{confirm:"RESET SAMPLE DATA",epoch:backup.epoch,cursor:backup.cursor});
+  assert.notEqual(result.epoch,epoch);assert.equal(s.get("t-design"),null);assert.equal(s.history("d-concept").length,0);
+  assert.equal(s.records().filter(r=>r.kind==="task").length,15);
+  assert.equal(s.authenticate("cad-upgrade",password).account.workspaceId,"ws-cad");
+  const custom=s.authenticate("custom-upgrade",password);assert.equal(custom.account.workspaceId,"custom-workspace");assert.equal(s.session(custom.token).workspaceId,"custom-workspace");
+  assert.equal(s.operate(lead,pending).conflict,true);assert.equal(s.pull(cursor,epoch).full,true);
+  assert.throws(()=>s.resetSample(a,{confirm:"RESET SAMPLE DATA",epoch,cursor}),/changed/);
+  s.close();s=new Store(file);assert.ok(s.get("b3-drawing"));assert.equal(s.get("t-design"),null);
  }finally{s.close();rmSync(dir,{recursive:true,force:true});}
 });
