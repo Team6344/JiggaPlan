@@ -61,3 +61,22 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:550px){.brand{gap:8px}.brand img{width:74px}.eyebrow{font-size:9px}.brand p{font-size:11px}.badge{font-size:10px;padding:5px}.syncbar{align-items:stretch;flex-direction:column}.syncbar .actions button{flex:1}nav{gap:4px}nav button{font-size:13px;flex-basis:95px;padding:7px}.filters{grid-template-columns:1fr}.board,.form-grid{grid-template-columns:1fr}.login{margin:15px 10px}.modal-title h2{font-size:17px}.grid{grid-template-columns:1fr}dl{grid-template-columns:1fr}dd{margin-bottom:8px}}
 .chip.cached-approved{color:var(--muted)}
 .footer{padding:16px 24px;color:var(--muted);font-size:13px;text-align:center}.footer a{color:var(--blue)}
+
+/* Beta 2 task board and schedule */
+.beta2-board{grid-template-columns:repeat(5,minmax(180px,1fr));overflow-x:auto;align-items:start}
+.beta2-board .column{min-width:180px;min-height:130px}
+.beta2-board .column[data-column="Waiting"]{border-top:4px solid #a45e35}
+.beta2-board .column[data-column="Ready"]{border-top:4px solid #598ac8}
+.beta2-board .column[data-column="In progress"]{border-top:4px solid #e1b85f}
+.beta2-board .column[data-column="Review"]{border-top:4px solid #9569ad}
+.beta2-board .column[data-column="Done"]{border-top:4px solid #42996b}
+.waiting-reason{color:#ffd29b;font-size:.86rem;line-height:1.3}
+.progress-label{font-weight:600;font-size:.86rem;color:var(--muted,#bfc7d9)}
+.task-check{display:flex!important;align-items:center;gap:12px;padding:12px;border:1px solid #56617c;border-radius:8px;margin:6px 0;cursor:pointer}
+.task-check input[type="checkbox"]{min-width:25px;width:25px;height:25px;margin:0;accent-color:#f2bc38}
+.timeline-scroll{overflow-x:auto;max-width:100%;margin:12px 0}
+.timeline-table{border-collapse:collapse;min-width:900px;width:100%;text-align:center}
+.timeline-table th,.timeline-table td{border:1px solid #56617c;padding:8px}
+.timeline-table th:first-child,.timeline-table td:last-child{text-align:left;min-width:180px}
+.timeline-bar{background:#426895;color:#fff;font-weight:bold}
+@media(max-width:700px){.beta2-board{display:grid;grid-template-columns:1fr;overflow:visible}.beta2-board .column{min-width:0}.task-check{padding:14px}.timeline-scroll{max-width:calc(100vw - 32px)}}

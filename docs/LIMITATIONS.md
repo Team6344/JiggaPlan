@@ -1,4 +1,4 @@
-# Lab Beta 1 boundaries and backlog
+# Lab Beta 2 boundaries and backlog
 
 This is the first experimentally usable home test, not a school-approved
 deployment. Use fictional records only. No actual student names, attendance,
@@ -20,7 +20,7 @@ your own local Hub. No AI/telemetry.
   and creates a new epoch; local queues must be reviewed after restore.
 - No CAD upload/preview, drawing file repository, raw file attachments,
   actual student/sponsor accounts, sophisticated permissions, calendar
-  integrations, notification delivery, Gantt, capacity planning, or
+  integrations, notification delivery, automatic resource optimization, multi-resource or multi-capacity scheduling, or
   multi-Hub federation. Drawing revision/evidence is text/reference only.
 - Workspace assignment can be changed by creating/disabling fictional
   accounts; no password self-service, role migration or SSO. Account data
@@ -42,3 +42,5 @@ permissions/security audit, admin recovery, tested TLS deployment,
 data retention/export, cross-workspace review improvements, repeatable
 backup/restore and multi-device endurance. Keep roadmap decisions in GitHub
 issues; do not add features or school deployment without Mike's review.
+
+Beta 2 timeline uses explicit planned dates and one shared resource name per work item. It flags overlap and deadline/dependency conflicts, but does not automatically reserve resources or optimize a schedule. Admin student preview is intentionally read-only and does not change actual authorization.

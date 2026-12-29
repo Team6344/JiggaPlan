@@ -113,3 +113,44 @@ test("two device caches persist queues, retry lost acknowledgments, explicit con
   two.enqueue("edit","t-design",{title:"Pending before restore"});const backup=s.export(admin);s.restore(admin,backup,"REPLACE TEST DATA");await two.sync();assert.equal(two.state.queue.length,0);assert.equal(two.state.conflicts.length,1);
  }finally{s.close();}
 });
+
+test("ordinary tasks and direct checklist operations preserve authorization, revision and dependency safety",()=>{
+ const {s,admin,lead,mentor}=setup();
+ try{
+  const key="ordinary-cad-task",fields={kind:"task",title:"Fictional task",seasonId:s.get("t-design").seasonId,workspaceId:"ws-cad",acceptance:"Checklist completed",checklist:[{text:"Check item",done:false}],resourceName:"Mock CAD workstation",resourceReady:false};
+  assert.equal(apply(s,lead,key,"create",fields).ok,true);
+  assert.equal(apply(s,lead,key,"start").ok,false);
+  assert.equal(apply(s,lead,key,"edit",{resourceReady:true}).ok,true);
+  assert.equal(apply(s,lead,key,"start").ok,true);
+  assert.equal(apply(s,lead,key,"complete",{},{reviewBasis:{}}).ok,false);
+  assert.equal(apply(s,lead,key,"checklist",{checklistIndex:0,checked:true}).ok,true);
+  assert.equal(s.get(key).status,"in-progress");
+  assert.equal(apply(s,lead,key,"complete",{},{reviewBasis:{}}).ok,true);
+  assert.equal(validApproval(s.get(key),s.records()),true);
+  assert.equal(apply(s,lead,key,"checklist",{checklistIndex:0,checked:false}).ok,false);
+  assert.equal(apply(s,lead,"t-build","checklist",{checklistIndex:0,checked:true}).ok,false);
+  assert.equal(apply(s,lead,"t-design","edit",{requiresReview:false}).ok,false);
+  assert.equal(apply(s,lead,"t-design","complete",{},{reviewBasis:{}}).ok,false);
+  assert.equal(apply(s,lead,"g-release","complete",{},{reviewBasis:{}}).ok,false);
+  assert.equal(apply(s,lead,key,"edit",{isIdea:true}).ok,true);
+  assert.equal(apply(s,lead,key,"start").ok,false);
+ }finally{s.close();}
+});
+
+test("upgrade exact Beta1 disk, accounts, history, prior ACK and queued edits", {skip:!process.env.BETA1_SOURCE},async()=>{
+ const dir=mkdtempSync(join(tmpdir(),"jiggaplan-upgrade-")),file=join(dir,"hub.sqlite");
+ const {Store:Beta1}=await import("file://"+process.env.BETA1_SOURCE+"/server/store.js");
+ let s=new Beta1(file,{adminPassword:password,demo:true});
+ try{
+  const a=s.authenticate("coach",password).account;
+  s.createAccount(a,{username:"lead-upgrade",password,role:"lead",workspaceId:"ws-cad"});
+  const lead=s.authenticate("lead-upgrade",password).account;
+  const before=op(s,"d-concept","edit",{details:"Before upgrade"});const ack=s.operate(lead,before);assert.equal(ack.ok,true);
+  assert.equal(apply(s,lead,"d-concept","submit").ok,true);assert.equal(approve(s,a,"d-concept").ok,true);
+  const pending=op(s,"t-design","edit",{details:"Beta1 offline pending",priority:"Could"}),epoch=s.epoch(),cursor=s.cursor(),history=s.history("d-concept");
+  s.close();s=new Store(file);
+  assert.equal(s.epoch(),epoch);assert.equal(s.cursor(),cursor);assert.deepEqual(s.history("d-concept"),history);assert.equal(validApproval(s.get("d-concept"),s.records()),true);
+  assert.deepEqual(s.operate(lead,before),ack);assert.equal(s.authenticate("lead-upgrade",password).account.workspaceId,"ws-cad");
+  assert.equal(s.operate(lead,pending).ok,true);assert.equal(s.get("t-design").priority,"Could");assert.equal(s.get("t-design").details,"Beta1 offline pending");
+ }finally{s.close();rmSync(dir,{recursive:true,force:true});}
+});

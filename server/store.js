@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { randomBytes,randomUUID,scryptSync,timingSafeEqual,createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { KINDS,WORK,STATES,PRIORITIES,canApprove,canEdit,validApproval,readiness } from "../web/model.js";
+import { KINDS,WORK,STATES,PRIORITIES,canApprove,canEdit,validApproval,readiness,startReasons,needsReview } from "../web/model.js";
 import { fictionalSample } from "./sample.js";
 const idPattern=/^[a-zA-Z0-9-]{1,100}$/;
 const userPattern=/^[a-z0-9_-]{3,40}$/;
@@ -17,14 +17,16 @@ const id=(v,optional=false)=>{if(optional&&v==="")return "";if(typeof v!=="strin
 function listIds(v){if(!Array.isArray(v)||v.length>100)fail("Invalid linked records");const a=v.map(x=>id(x));if(new Set(a).size!==a.length)fail("Duplicate linked record");return a;}
 function passwordHash(password,salt=randomBytes(16).toString("hex")){if(typeof password!=="string"||password.length<12||password.length>128)fail("Use a password of 12–128 characters");return salt+":"+scryptSync(password,salt,32).toString("hex");}
 function verifyPassword(password,stored){try{if(typeof password!=="string"||password.length>128)return false;const [salt,hash]=stored.split(":");return timingSafeEqual(scryptSync(password,salt,32),Buffer.from(hash,"hex"));}catch{return false;}}
-const defaults={title:"",seasonId:"",workspaceId:"",projectId:"",details:"",due:"",priority:"Should",acceptance:"",checklist:[],links:[],traceIds:[],blocker:"",revisionLabel:"",phase:"before",recipientId:"",evidence:""};
+const defaults={title:"",seasonId:"",workspaceId:"",projectId:"",details:"",due:"",priority:"Should",acceptance:"",checklist:[],links:[],traceIds:[],blocker:"",revisionLabel:"",phase:"before",recipientId:"",evidence:"",requiresReview:false,isIdea:false,startDate:"",durationDays:1,milestone:false,resourceName:"",resourceReady:true};
 function normalizeFields(raw){
  if(!raw||typeof raw!=="object"||Array.isArray(raw))fail("Invalid record");
  const r={...defaults,...raw};
  if(!KINDS.includes(r.kind))fail("Unknown record kind");
- const out={id:id(r.id),kind:r.kind,title:str(r.title,160),seasonId:id(r.seasonId,true),workspaceId:id(r.workspaceId,true),projectId:id(r.projectId,true),details:str(r.details),due:str(r.due,10),priority:str(r.priority,12),acceptance:str(r.acceptance),blocker:str(r.blocker,500),revisionLabel:str(r.revisionLabel,80),recipientId:id(r.recipientId,true),phase:str(r.phase,10),evidence:str(r.evidence),links:listIds(r.links),traceIds:listIds(r.traceIds)};
+ const out={id:id(r.id),kind:r.kind,title:str(r.title,160),seasonId:id(r.seasonId,true),workspaceId:id(r.workspaceId,true),projectId:id(r.projectId,true),details:str(r.details),due:str(r.due,10),priority:str(r.priority,12),acceptance:str(r.acceptance),blocker:str(r.blocker,500),revisionLabel:str(r.revisionLabel,80),recipientId:id(r.recipientId,true),phase:str(r.phase,10),evidence:str(r.evidence),links:listIds(r.links),traceIds:listIds(r.traceIds),requiresReview:r.requiresReview===true,isIdea:r.kind==="task"&&r.isIdea===true,startDate:str(r.startDate,10),durationDays:r.durationDays,milestone:r.milestone===true,resourceName:str(r.resourceName,160),resourceReady:r.resourceReady!==false};
  if(!out.title||!PRIORITIES.includes(out.priority)||!["before","during","after"].includes(out.phase))fail("Title, priority or meeting phase invalid");
  if(out.due&&!/^\d{4}-\d{2}-\d{2}$/.test(out.due))fail("Due date must be YYYY-MM-DD");
+ if(out.startDate&&(!/^\d{4}-\d{2}-\d{2}$/.test(out.startDate)||!Number.isFinite(Date.parse(out.startDate))||new Date(out.startDate).toISOString().slice(0,10)!==out.startDate))fail("Start date must be valid YYYY-MM-DD");
+ if(!Number.isInteger(out.durationDays)||out.durationDays<1||out.durationDays>365)fail("Duration must be 1–365 days");
  if(!Array.isArray(r.checklist)||r.checklist.length>30)fail("Checklist limit is 30");
  out.checklist=r.checklist.map(c=>{if(!c||typeof c.done!=="boolean")fail("Invalid checklist item");const text=str(c.text,200);if(!text)fail("Empty checklist item");return{text,done:c.done};});
  return out;
@@ -141,12 +143,34 @@ export class Store{
    if(action==="edit"){
     if(!canEdit(actor,current))fail("Role cannot edit this record",403);
     r={...normalizeFields({...current,...op.fields,id:current.id,kind:current.kind}),status:"draft",rev:current.rev+1,approvalBasis:{},updated:now()};
+    if(current.requiresReview===true&&r.requiresReview===false&&!canApprove(actor))fail("Mentor or Admin must remove formal review requirement",403);
     if(actor.role!=="admin"&&(r.seasonId!==current.seasonId||r.workspaceId!==current.workspaceId))fail("Only admin may move work between workspaces/seasons",403);
     validateRef(r,records);
+   }else if(action==="checklist"){
+    if(!canEdit(actor,current)||!WORK.includes(current.kind))fail("Role cannot update checklist",403);
+    const i=op.fields?.checklistIndex,checked=op.fields?.checked;
+    if(!Number.isInteger(i)||i<0||i>=current.checklist.length||typeof checked!=="boolean")fail("Invalid checklist change");
+    if(current.status==="submitted"||current.status==="approved")fail("Return or edit reviewed work before changing checklist",409);
+    r={...current,checklist:current.checklist.map((c,j)=>j===i?{...c,done:checked}:c),rev:current.rev+1,approvalBasis:{},updated:now()};
+   }else if(action==="start"||action==="complete"){
+    if(!canEdit(actor,current)||current.kind!=="task")fail("Role cannot start or complete this task",403);
+    if(action==="start"){
+     if(!["draft","returned","in-progress"].includes(current.status)&&!(current.status==="approved"&&!validApproval(current,records)))fail("Task cannot be started in this state",409);
+     const reasons=startReasons(current,records);if(reasons.length)fail(reasons.join("; "),409);
+     r={...current,status:"in-progress",rev:current.rev+1,approvalBasis:{},updated:now()};
+    }else{
+     if(current.status!=="in-progress")fail("Start task first",409);
+     if(needsReview(current))fail("Submit this task for mentor review instead",409);
+     const reasons=readiness(current,records);if(reasons.length)fail(reasons.join("; "),409);
+     const basis=op.reviewBasis;
+     if(!basis||Object.keys(basis).length!==current.links.length||current.links.some(k=>basis[k]!==this.get(k)?.rev))fail("Prerequisite revision changed; inspect and retry",409);
+     r={...current,status:"approved",rev:current.rev+1,approvalBasis:Object.fromEntries(current.links.map(k=>[k,this.get(k).rev])),updated:now()};
+    }
    }else if(action==="submit"){
     if(!canEdit(actor,current)||!WORK.includes(current.kind))fail("Role cannot submit this record",403);
-    if(current.status!=="draft"&&current.status!=="returned"&&!(current.status==="approved"&&!validApproval(current,records)))fail("Only draft, returned or stale work can be submitted",409);
+    if(current.status!=="draft"&&current.status!=="in-progress"&&current.status!=="returned"&&!(current.status==="approved"&&!validApproval(current,records)))fail("Only draft, returned or stale work can be submitted",409);
     if(!current.acceptance)fail("Define acceptance criteria first");
+    if(current.isIdea)fail("Commit idea before submission");
     r={...current,status:"submitted",rev:current.rev+1,approvalBasis:{},updated:now()};
    }else if(action==="approve"||action==="return"){
     if(!canApprove(actor)||!WORK.includes(current.kind))fail("Only mentor/admin may approve or return work",403);

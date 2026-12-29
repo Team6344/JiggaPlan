@@ -63,3 +63,7 @@ Run checks, tests, browser integration, Android package/signature and
 checksum verification; keep matching source/archive. Validate real hardware,
 Docker persistence, HTTPS and actual competition/school requirements before
 any deployment decision. No remote installation into school systems.
+
+## Beta 1 disk upgrade regression
+
+For exact migration test, unpack the v0.0.1-beta.1 source archive into a separate directory, then use `BETA1_SOURCE=/absolute/path/to/beta1 npm test`. This instantiates and populates the actual old Store, reopens the same disk with Beta 2 and checks account, revision, audit, approval, retry and pending-operation preservation.

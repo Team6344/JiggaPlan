@@ -43,7 +43,7 @@ export class SyncEngine{
   if(!this.state.epoch)throw Error("Connect once to load this Hub before saving");
   if(review.baseRev!==undefined&&review.baseRev!==(current?.rev||0))throw Error("Record changed while open. Close and inspect the current revision before retrying.");
   const op={opId:randomId(),recordId,baseRev:current?.rev||0,action,fields,reason,epoch:this.state.epoch};
-  if(action==="approve")op.reviewBasis=review.reviewBasis||Object.fromEntries((current?.links||[]).map(id=>[id,byId(this.state.records,id)?.rev||0]));
+  if(action==="approve"||action==="complete")op.reviewBasis=review.reviewBasis||Object.fromEntries((current?.links||[]).map(id=>[id,byId(this.state.records,id)?.rev||0]));
   this.save(s=>s.queue.push(op));return op;
  }
  discardConflict(id){this.save(s=>{s.conflicts=s.conflicts.filter(x=>x.op.opId!==id);});}

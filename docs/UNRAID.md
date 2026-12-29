@@ -1,5 +1,7 @@
 # Unraid home lab installation (x86-64)
 
+**Existing Beta 1 installations:** [upgrade to Beta 2 using the existing data path](UPGRADE-BETA2.md). This page retains tested Beta 1 instructions and its digest; the separate Beta 2 [template](../unraid/JiggaPlan-Lab-Beta2.xml) is available for fresh installs.
+
 Beta 1 uses the unchanged release source, version `v0.0.1-beta.1`. It is **not** a school deployment. Use fictional data and a unique password only. Do not forward this HTTP port or expose it to the internet. HTTP credentials and data are not encrypted in transit.
 
 ## Docker tab, Add Container (no Compose or source download)

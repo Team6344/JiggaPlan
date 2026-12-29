@@ -6,6 +6,9 @@ import {Store} from "../server/store.js";
 import {makeServer} from "../server/index.js";
 const password="fictional-test-pass-123";
 const store=new Store(":memory:",{adminPassword:password,demo:true});
+const admin=store.authenticate("coach",password).account;
+const initial={kind:"task",title:"Fictional ready CAD task",seasonId:store.get("t-design").seasonId,workspaceId:"ws-cad",projectId:store.get("t-design").projectId,acceptance:"Training mock checklist completed",checklist:[{text:"Mock checkbox",done:false}],startDate:"2027-01-02",durationDays:2,resourceName:"CAD workstation"};
+assert.equal(store.operate(admin,{opId:"browser-seed-ordinary",recordId:"browser-ordinary",baseRev:0,epoch:store.epoch(),action:"create",fields:initial}).ok,true);
 const server=makeServer(store);
 await new Promise((resolve,reject)=>{server.on("error",reject);server.listen(0,"127.0.0.1",resolve);});
 const origin="http://127.0.0.1:"+server.address().port;
@@ -38,10 +41,29 @@ try{
  await m.getByLabel("Assigned workspace for lead").selectOption("ws-cad");
  await m.getByRole("button",{name:"Create local account",exact:true}).click();
  await m.locator("#banner").getByText("Account created on Hub",{exact:true}).waitFor();assert.equal(store.account("cad-demo").role,"lead");
+ await m.getByLabel("Preview Student View").selectOption("ws-cad");
+ await m.locator("#status").getByText(/Student view preview/).waitFor();
+ assert.equal(await m.locator("#nav").getByRole("button",{name:"Timeline",exact:true}).count(),0);
+ await clickRecord(m,"Fictional ready CAD task");
+ assert.equal(await m.locator("#modal").getByRole("button",{name:"Start task",exact:true}).count(),0);
+ assert.equal(await m.locator("#modal").getByRole("checkbox").isDisabled(),true);
+ await m.getByRole("button",{name:"Close dialog"}).click();if(process.env.SCREENSHOT_DIR)await m.screenshot({path:process.env.SCREENSHOT_DIR+"/student-preview-phone.png"});await m.getByRole("button",{name:"Return to Admin"}).click();
+ await nav(p,"Timeline").click();await p.getByText("Season timeline",{exact:true}).waitFor();assert.ok(await p.getByText(/Resource overlap:/).count()>0);if(process.env.SCREENSHOT_DIR)await p.screenshot({path:process.env.SCREENSHOT_DIR+"/mentor-timeline.png"});
  // Offline tablet queue survives reload; another client edits the same record.
  const tablet=await browser.newContext({viewport:{width:1280,height:800},hasTouch:true});
  let t=await login(tablet,"cad-demo");await assertFit(t,1280);
- await nav(t,"Task board").click();await clickRecord(t,"CAD: prepare rev A drawing");
+ await nav(t,"Task board").click();
+ assert.equal(await t.locator('[data-column="Ready"]').getByRole("button",{name:/Fictional ready CAD task/}).count(),1);
+ await clickRecord(t,"Fictional ready CAD task");
+ await t.locator("#modal").getByRole("button",{name:"Start task",exact:true}).click();await settled(t);
+ await t.locator("#modal").getByRole("button",{name:"Complete task",exact:true}).waitFor();
+ assert.equal(await t.locator("#modal").getByRole("button",{name:"Complete task",exact:true}).isDisabled(),true);
+ await t.locator("#modal").getByRole("checkbox",{name:"Mock checkbox"}).check();await settled(t);
+ await t.locator("#modal").getByRole("button",{name:"Complete task",exact:true}).click();await settled(t);
+ assert.equal(store.get("browser-ordinary").status,"approved");await t.getByRole("button",{name:"Close dialog"}).click();
+ assert.equal(await t.locator('[data-column="Done"]').getByRole("button",{name:/Fictional ready CAD task/}).count(),1);
+ if(process.env.SCREENSHOT_DIR)await t.screenshot({path:process.env.SCREENSHOT_DIR+"/student-kanban-tablet.png"});
+ await clickRecord(t,"CAD: prepare rev A drawing");
  assert.equal(await t.locator("#modal").getByRole("button",{name:"Approve",exact:true}).count(),0);
  await t.locator("#modal").getByRole("button",{name:"Edit",exact:true}).click();
  await t.getByLabel("Details",{exact:true}).fill("Fictional offline CAD edit");
@@ -65,10 +87,10 @@ try{
  await t.locator("#modal").getByRole("button",{name:"Close dialog",exact:true}).click();
  assert.ok(await t.locator("#status").innerText().then(x=>x.includes("0 conflicts")));
  await nav(p,"Gates").click();await clickRecord(p,"Practice part release");
- assert.ok(await p.locator("#modal").getByText(/Await approved/).count()>0);
+ assert.ok(await p.locator("#modal").getByText(/Await completed/).count()>0);
  await p.locator("#modal").getByRole("button",{name:"Close dialog",exact:true}).click();
  assert.deepEqual(errors,[]);
- console.log("PASS actual HTTP desktop, mobile Admin, Fire HD10 viewport, cached offline reload, explicit conflicting edit, server sign-off and release gate");
+ console.log("PASS actual HTTP desktop, iPhone viewport Admin student preview, Fire HD10 viewport student Kanban start/check/complete, resource timeline overlap, cached offline reload, explicit conflicting edit, server sign-off and release gate");
  // Screenshot only fictional sample data.
  if(process.env.SCREENSHOT_DIR){await p.screenshot({path:process.env.SCREENSHOT_DIR+"/desktop.png"});await m.screenshot({path:process.env.SCREENSHOT_DIR+"/mobile-admin.png"});await t.screenshot({path:process.env.SCREENSHOT_DIR+"/tablet.png"});}
  await Promise.all([desktop.close(),phone.close(),tablet.close()]);

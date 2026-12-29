@@ -1,22 +1,24 @@
-# ⚡ JiggaPlan — Lab Beta 1
+# ⚡ JiggaPlan — Lab Beta 2
 
 **Yale Jiggawattz · FIRST Robotics Competition Team 6344**
 
 JiggaPlan is a local-first planning and engineering coordination experiment for a
 season-long robotics team. It is independent of JiggaGrid and JiggaScout.
-**0.0.1-beta.1 is a home LAN test, not school or competition production.** Use
+**0.0.1-beta.2 is a home LAN test, not school or competition production.** Use
 fictional practice data only; no real student information, qualification or
 attendance records, sponsor contacts, or confidential engineering documents.
 
-## What Beta 1 includes
+## What Beta 2 includes
 
 - Configurable seasons, projects and subteam workspaces; task board with due dates,
-  Must/Should/Could priority, acceptance criteria, checklist, blockers and explicit prerequisites.
+  acceptance criteria, tap-to-check checklists, blockers and explicit prerequisites. Must/Should/Could applies to strategic requirements only; committed tasks are all work to be completed.
 - Requirement/test evidence traceability, concept decision rationale, drawing
   revision handoffs, inspection corrections and mentor-reviewed engineering
   gates. A gate cannot approve without approved prerequisite records.
+- Waiting → Ready → In progress → Review → Done Kanban with workspace/project/season filters, sort, optional ideas backlog, and student-first ordinary task lifecycle. Mentor/Admin timeline shows dates, dependencies, milestones and warns of overlapping single-capacity resource assignments.
+- Admin-only read-only Student View preview by workspace; sign in as an actual fictional student lead to exercise permissions.
 - Student lead, mentor and Admin roles enforced on the Hub. A lead edits only
-  their assigned workspace; mentor/Admin review, return or approve. The
+  their assigned workspace; ordinary tasks start/complete with acceptance and readiness checks. Formal tasks, handoffs and engineering gates retain mentor/Admin review, return or approve. The
   approval basis includes the exact reviewed prerequisite revisions; changed
   prerequisites invalidate downstream readiness.
 - Before/during/after meeting dashboard, review queue, handoffs and gate status.
@@ -35,9 +37,9 @@ No cloud account, telemetry, Google services, third-party JavaScript, AI or CDN.
 The app uses local system fonts and bundled team artwork. See [LICENSE](LICENSE)
 and [NOTICE.md](NOTICE.md).
 
-## Unraid home test
+## Upgrade from Beta 1 / Unraid
 
-For Unraid, see the [Add Container instructions and XML template](docs/UNRAID.md). The prebuilt x86-64 image is available for anonymous pull: `ghcr.io/team6344/jiggaplan:0.0.1-beta.1`.
+See [Beta 2 upgrade instructions](docs/UPGRADE-BETA2.md) before upgrading a running home server. Do not create a new dataset or change the existing data path. The versioned container is `ghcr.io/team6344/jiggaplan:0.0.1-beta.2` after verified publication.
 
 ## Quick home Docker test
 
@@ -79,10 +81,10 @@ Install the signed release APK on an Android 9+ test device:
 
 ```sh
 adb devices
-adb install -r ~/Downloads/JiggaPlan-Lab-0.0.1-beta.1.apk
+adb install -r ~/Downloads/JiggaPlan-Lab-0.0.1-beta.2.apk
 ```
 
-Package `org.team6344.jiggaplan.lab`, version code 1. This is separate from
+Package `org.team6344.jiggaplan.lab`, version code 2. This is separate from
 JiggaGrid, JiggaScout, and any future production JiggaPlan. The initial
 signing certificate is dedicated to JiggaPlan; later in-place APK updates
 must carry the same certificate. No Google Apps required.
