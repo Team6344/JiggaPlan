@@ -1,0 +1,13 @@
+{
+  "name": "jiggaplan",
+  "version": "0.0.1-beta.1",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --experimental-sqlite server/index.js",
+    "test": "node --experimental-sqlite --test tests/*.test.js",
+    "check": "node --check server/index.js && node --check server/store.js && node --check web/app.js && node --check web/sync.js && node --check web/sw.js"
+  }
+}

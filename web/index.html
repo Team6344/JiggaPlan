@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#181d32">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; script-src 'self'; style-src 'self'; connect-src 'self' http: https:; object-src 'none'; base-uri 'none'; form-action 'self'">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="styles.css">
+<title>JiggaPlan Lab</title>
+</head>
+<body>
+<header class="brand"><img src="assets/yale-jiggawattz.png" alt="Yale Jiggawattz Team 6344"><div><div class="eyebrow">YALE JIGGAWATTZ · FRC 6344</div><h1>Jigga<span>Plan</span></h1><p>Season planning · Local Hub</p></div><div class="badge">LAB · BETA 1</div></header>
+<div id="banner" role="status" aria-live="polite"></div>
+<main id="login" class="login" hidden></main>
+<div id="shell" hidden>
+ <div class="syncbar"><div id="status" role="status"></div><div class="actions"><button id="sync-now" class="primary">Sync now</button><button id="lock">Sign out</button></div></div>
+ <nav id="nav" aria-label="Planning workspace"></nav>
+ <div class="warning">HOME LAB · Fictional practice data only. No real student, sponsor contact or confidential records.</div>
+ <div id="filters" class="filters"></div>
+ <main id="content"></main>
+</div>
+<dialog id="modal" aria-labelledby="modal-title"><header class="modal-title"><h2 id="modal-title"></h2><button id="close-modal" aria-label="Close dialog">Close</button></header><div id="modal-body"></div></dialog>
+<footer class="footer">JiggaPlan 0.0.1 Beta 1 · GPL-3.0-only · <a href="/license.txt">License</a> · <a href="/notice.txt">Attribution</a> · Team 6344</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

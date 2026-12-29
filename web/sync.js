@@ -1,0 +1,81 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+import { randomId,byId } from "./model.js";
+const copy=x=>JSON.parse(JSON.stringify(x));
+export function hubUrl(value,native=false){
+ if(!native)return "";
+ const url=new URL(value);
+ if(!["http:","https:"].includes(url.protocol)||url.username||url.password||url.pathname!=="/"||url.search||url.hash)throw Error("Enter the Hub origin only (for example http://192.168.1.10:8787)");
+ if(url.protocol==="http:"){
+  const p=url.hostname.split(".").map(Number),privateIp=p.length===4&&p.every(n=>Number.isInteger(n)&&n>=0&&n<=255)&&(p[0]===127||p[0]===10||p[0]===192&&p[1]===168||p[0]===172&&p[1]>=16&&p[1]<=31);
+  if(!privateIp&&url.hostname!=="localhost")throw Error("Unencrypted HTTP is limited to a private LAN IP for home testing");
+ }
+ return url.origin;
+}
+export class HubError extends Error{constructor(msg,status=0){super(msg);this.status=status;}}
+export function apiFactory(hub,getToken){
+ return async(path,method="GET",body)=>{
+  const headers={};const token=getToken();if(token)headers.Authorization="Bearer "+token;if(body!==undefined)headers["Content-Type"]="application/json";
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+  try{
+   const r=await fetch(hub+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:"no-store",signal:controller.signal});
+   const data=await r.json().catch(()=>null);
+   if(!r.ok)throw new HubError(data?.error||"Hub request failed",r.status);
+   return data;
+  }catch(e){if(e instanceof HubError)throw e;throw new HubError("Hub unreachable; saved offline edits are retained");}
+  finally{clearTimeout(timer);}
+ };
+}
+export function stateKey(hub,username){return "jiggaplan.v1:"+encodeURIComponent(hub||location.origin)+":"+encodeURIComponent(username);}
+export class SyncEngine{
+ constructor({storage,key,initial,request,notify=()=>{}}){
+  this.storage=storage;this.key=key;this.request=request;this.notify=notify;this.running=false;
+  let old;try{old=JSON.parse(storage.getItem(key));}catch{old=null;}
+  this.state={epoch:"",cursor:0,records:[],queue:[],conflicts:[],...old,...initial};
+  this.save(()=>{});
+ }
+ save(f){const next=copy(this.state);f(next);this.storage.setItem(this.key,JSON.stringify(next));this.state=next;this.notify();}
+ upsert(state,record){
+  if(!record)return;const old=state.records.findIndex(r=>r.id===record.id);if(old<0)state.records.push(record);else if(state.records[old].rev<=record.rev)state.records[old]=record;
+ }
+ enqueue(action,recordId,fields={},reason="",review={}){
+  const current=byId(this.state.records,recordId);
+  if(this.state.queue.some(x=>x.recordId===recordId)||this.state.conflicts.some(x=>x.op.recordId===recordId))throw Error("Resolve the existing queued edit or conflict for this record first");
+  if(!this.state.epoch)throw Error("Connect once to load this Hub before saving");
+  if(review.baseRev!==undefined&&review.baseRev!==(current?.rev||0))throw Error("Record changed while open. Close and inspect the current revision before retrying.");
+  const op={opId:randomId(),recordId,baseRev:current?.rev||0,action,fields,reason,epoch:this.state.epoch};
+  if(action==="approve")op.reviewBasis=review.reviewBasis||Object.fromEntries((current?.links||[]).map(id=>[id,byId(this.state.records,id)?.rev||0]));
+  this.save(s=>s.queue.push(op));return op;
+ }
+ discardConflict(id){this.save(s=>{s.conflicts=s.conflicts.filter(x=>x.op.opId!==id);});}
+ discardQueued(id){this.save(s=>{s.queue=s.queue.filter(x=>x.opId!==id);});}
+ async pull(){
+  for(let i=0;i<60;i++){
+   const data=await this.request("/api/pull?after="+this.state.cursor+"&epoch="+encodeURIComponent(this.state.epoch));
+   this.save(s=>{
+    if(data.epoch!==s.epoch&&s.epoch){for(const op of s.queue)s.conflicts.push({op,error:"Hub restored or replaced; review against current records",current:data.records.find(x=>x.id===op.recordId)||null});s.queue=[];}
+    if(data.full)s.records=data.records;else for(const r of data.records)this.upsert(s,r);
+    s.epoch=data.epoch;s.cursor=data.cursor;
+   });
+   if(!data.more)return;
+  }
+  throw Error("Hub change list too large; retry sync");
+ }
+ async sync(){
+  if(this.running)return;this.running=true;this.notify();
+  try{
+   const me=await this.request("/api/me");this.save(s=>s.account=me.account);
+   await this.pull();
+   while(this.state.queue.length){
+    const op=this.state.queue[0];
+    const result=await this.request("/api/op","POST",op);
+    // One atomic durable commit to local storage: ACK, authoritative revision and queue update together.
+    this.save(s=>{
+     if(result.ok)this.upsert(s,result.record);
+     else {this.upsert(s,result.current);s.conflicts.push({op,error:result.error,current:result.current||null});}
+     s.queue=s.queue.filter(x=>x.opId!==op.opId);
+    });
+   }
+   await this.pull();return true;
+  }finally{this.running=false;this.notify();}
+ }
+}

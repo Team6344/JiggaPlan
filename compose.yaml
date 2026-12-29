@@ -1,0 +1,28 @@
+services:
+  jiggaplan:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${JIGGAPLAN_BIND:-127.0.0.1}:8787:8787"
+    environment:
+      JIGGAPLAN_ADMIN_PASSWORD: "${JIGGAPLAN_ADMIN_PASSWORD:?Set a unique local test password in .env}"
+      JIGGAPLAN_DEMO: "${JIGGAPLAN_DEMO:-1}"
+      JIGGAPLAN_ALLOWED_HOSTS: "${JIGGAPLAN_ALLOWED_HOSTS:-}"
+      JIGGAPLAN_DB: /data/jiggaplan.sqlite
+      PORT: 8787
+    volumes:
+      - plan-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:8787/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  plan-data:

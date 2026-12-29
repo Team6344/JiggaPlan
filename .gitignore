@@ -1,0 +1,13 @@
+.env
+*.sqlite*
+*.p12
+*.jks
+*.keystore
+*password*
+node_modules/
+data/
+android/output/
+release/
+*.apk
+*.zip
+.DS_Store

@@ -1,0 +1,10 @@
+.git
+.env
+data
+*.sqlite*
+*.p12
+*.jks
+*password*
+android/output
+release
+node_modules
