@@ -1,8 +1,8 @@
-# ⚡ JiggaPlan — Lab Beta 3 (web only)
+# ⚡ JiggaPlan — Lab Beta 4 (web only)
 
 **Yale Jiggawattz · FIRST Robotics Competition Team 6344**
 
-A local-first planning experiment. Beta 3 deliberately simplifies everyday work
+A local-first planning experiment. Beta 4 keeps the simpler everyday workflow
 to two views: **Board** and **Timeline**. It is a home test with fictional data,
 not a school or competition production system.
 
@@ -15,6 +15,7 @@ not a school or competition production system.
   unconfirmed offline action.
 - **Timeline** shows when work happens, parallel work, dependency names and
   warnings for overlapping dates/shared resources. Filter by workspace or project.
+- Open any task to see **Waiting on** and **Holding up**: completed prerequisites, outstanding direct downstream work and other blockers across workspaces. Select a dependency to inspect it. The badge counts only direct verified blockers; related trace links are not dependencies.
 - Admin can preview a student's workspace from the selector beside Sync now;
   this is read-only. Actual lead accounts remain permission-scoped.
 - Admin Settings contains accounts, configuration, backup/reset. Previously
@@ -22,14 +23,12 @@ not a school or competition production system.
 
 ## Existing Unraid installation
 
-**[Upgrade and reset guide](docs/UPGRADE-BETA3.md)**
+**[Beta 4 upgrade guide](docs/UPGRADE-BETA4.md)**
 
-The image is `ghcr.io/team6344/jiggaplan:0.0.1-beta.3` (after verified
+The image is `ghcr.io/team6344/jiggaplan:0.0.1-beta.4` (after verified
 publication). Sync clients, export and back up the old data before updating
 the existing container. Keep its `/data` mapping, credentials and ports.
-Startup never resets old records. After upgrading, Settings → Export current
-data before reset, save the backup, then explicitly reset to the smaller
-Beta 3 sample if you want to replace old fictional records. Accounts retain
+Startup never resets old records. Do not reset: the existing sample and all edits stay exactly as they were. Accounts retain
 their workspace assignments whenever possible.
 
 For new installs, see [Unraid installation](docs/UNRAID.md). Set a unique
@@ -37,12 +36,12 @@ For new installs, see [Unraid installation](docs/UNRAID.md). Set a unique
 
 ## Web-only iteration
 
-**There is no Beta 3 APK.** The Beta 2 Android APK is unchanged. Use the tablet
-browser, phone browser, or desktop browser for Beta 3. Do not use the old APK
+**There is no Beta 4 APK.** The Beta 2 Android APK is unchanged. Use the tablet
+browser, phone browser, or desktop browser for Beta 4. Do not use the old APK
 to edit the new sample while testing; it has the older interface. Trusted HTTPS
 is needed for browser offline shell caching on your LAN (see
 [network/offline guidance](docs/NETWORK-AND-OFFLINE.md)). The Android directory
-is retained only as historical Beta 2 source and is not a Beta 3 build target.
+is retained only as historical Beta 2 source and is not a Beta 4 build target.
 
 The Hub uses local SQLite, durable revision-checked operations, local offline
 queues and explicit conflicts. The app has no telemetry, account service, CDN,

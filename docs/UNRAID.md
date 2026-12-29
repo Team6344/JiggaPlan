@@ -1,5 +1,7 @@
 # Unraid home lab installation (x86-64)
 
+**Beta 4 web-only:** [upgrade instructions](UPGRADE-BETA4.md); no reset required. Fresh-install [XML](../unraid/JiggaPlan-Lab-Beta4.xml).
+
 **Beta 3 web-only:** for an existing installation use [upgrade/reset guide](UPGRADE-BETA3.md). For a new installation use the same mappings below with image `ghcr.io/team6344/jiggaplan:0.0.1-beta.3` after verification; [Beta 3 XML template](../unraid/JiggaPlan-Lab-Beta3.xml). Beta 2 and Beta 1 templates are retained.
 
 **Existing Beta 1 installations:** [upgrade to Beta 2 using the existing data path](UPGRADE-BETA2.md). This page retains tested Beta 1 instructions and its digest; the separate Beta 2 [template](../unraid/JiggaPlan-Lab-Beta2.xml) is available for fresh installs.

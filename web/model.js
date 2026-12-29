@@ -56,3 +56,24 @@ export function scheduleWarnings(record,records){
  if(record.resourceName)for(const other of records){if(other.id!==record.id&&other.kind==="task"&&other.status!=="archived"&&!other.isIdea&&other.seasonId===record.seasonId&&other.resourceName?.trim().toLowerCase()===record.resourceName.trim().toLowerCase()&&other.startDate&&other.startDate<=end&&scheduleEnd(other)>=record.startDate)warnings.push("Resource overlap: "+other.title);}
  return warnings;
 }
+
+// Prerequisites are authoritative links only, never traceability. The full
+// dataset intentionally includes cross-workspace dependencies hidden by a board filter.
+export function dependencyState(record,records,{confirmed=true,uncertain=()=>false}={}){
+ if(!record)return "missing";
+ if(record.status==="archived")return "archived";
+ if(uncertain(record))return "pending";
+ if(validApproval(record,records))return confirmed?"complete":"unverified";
+ return "incomplete";
+}
+export function dependencyGraph(record,records,options={}){
+ const state=r=>dependencyState(r,records,options);
+ const reference=id=>{const r=byId(records,id);return {id,record:r,state:state(r)};};
+ const upstream=(record.links||[]).map(reference);
+ const current=state(record);
+ const downstream=records.filter(r=>r.id!==record.id&&r.seasonId===record.seasonId&&WORK.includes(r.kind)&&r.status!=="archived"&&!r.isIdea&&r.links?.includes(record.id)).sort(sortByDue).map(r=>{
+  const otherWaiting=(r.links||[]).filter(id=>id!==record.id).map(reference).filter(x=>x.state!=="complete");
+  return {id:r.id,record:r,state:state(r),otherWaiting};
+ });
+ return {current,upstream,waiting:upstream.filter(x=>x.state!=="complete"),downstream,holding:current==="complete"?[]:downstream.filter(x=>x.state!=="complete")};
+}

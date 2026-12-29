@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-import { KINDS,WORK,PRIORITIES,byId,canApprove,canEdit,effectiveStatus,validApproval,readiness,sortByDue,randomId,startReasons,needsReview,boardStatus,scheduleEnd,scheduleWarnings } from "./model.js";
+import { KINDS,WORK,PRIORITIES,byId,canApprove,canEdit,effectiveStatus,validApproval,readiness,sortByDue,randomId,startReasons,needsReview,boardStatus,scheduleEnd,scheduleWarnings,dependencyState,dependencyGraph } from "./model.js";
 import { SyncEngine,apiFactory,hubUrl,stateKey } from "./sync.js";
 const $=id=>document.getElementById(id);
 const native=location.hostname==="appassets.androidplatform.net";
@@ -84,6 +84,44 @@ function hasPendingDependency(r,seen=new Set()){
  if(!r||seen.has(r.id))return false;seen.add(r.id);
  return !!pending(r)||conflicts(r).length>0||r.links?.some(id=>hasPendingDependency(byId(records(),id),seen));
 }
+function graphFor(r){return dependencyGraph(r,records(),{confirmed:hubConfirmed,uncertain:hasPendingDependency});}
+function dependencyLabel(entry){
+ return {complete:"Done · not blocking",incomplete:"Not done",pending:"Waiting for sync / conflict review",unverified:"Last confirmed done · verify on sync",missing:"Missing record · cannot verify",archived:"Archived · cannot satisfy prerequisite"}[entry.state]||"Not done";
+}
+function dependentStatus(entry){
+ if(entry.state==="complete")return "Done";
+ if(entry.state==="pending"||entry.state==="unverified")return dependencyLabel(entry);
+ return boardStatus(entry.record,records());
+}
+function dependencyPanel(r){
+ const g=graphFor(r),confirmed=g.current==="complete",known=hubConfirmed&&g.current==="incomplete";
+ const wrapper=make("section",{class:"dependency-panel","aria-label":"Task dependencies"});
+ const upstream=make("section",{class:"dep-section","aria-label":"Waiting on"},make("h3",{},"Waiting on "+(g.waiting.length?"· "+g.waiting.length:"· none")));
+ function row(entry,note){
+  const target=entry.record,workspace=target?title(target.workspaceId):"Unknown workspace";
+  return make("button",{type:"button",class:"dep-link "+(entry.state==="complete"?"dep-clear":"dep-wait"),disabled:!target||target.status==="archived",onclick:()=>detail(entry.id)},make("span",{class:"dep-name"},target?.title||entry.id),make("span",{class:"dep-workspace"},workspace),make("span",{class:"dep-note"},note));
+ }
+ for(const entry of [...g.waiting,...g.upstream.filter(x=>x.state==="complete")])upstream.append(row(entry,dependencyLabel(entry)));
+ if(!g.upstream.length)upstream.append(make("p",{class:"small"},"No prerequisites."));
+ const downstream=make("section",{class:"dep-section","aria-label":confirmed?"Next tasks":"Holding up"},make("h3",{},confirmed?"Next tasks"+(g.downstream.length?" · "+g.downstream.length:""):known?"Holding up"+(g.holding.length?" · "+g.holding.length:" · none"):"Potentially holding up"+(g.holding.length?" · "+g.holding.length:" · none")));
+ const children=confirmed?g.downstream:g.holding;
+ for(const entry of children){
+  const others=entry.otherWaiting.map(x=>x.record?.title||x.id);
+  const extra=startReasons(entry.record,records()).filter(x=>!x.startsWith("Waiting for:"));
+  let note;
+  if(entry.state==="complete")note="Done";
+  else if(!hubConfirmed||entry.state==="pending"||entry.state==="unverified"||g.current==="pending"||g.current==="unverified"){
+   note="Verify after sync";
+   if(others.length)note+=" · Also waiting on "+others.join(", ");
+  }else if(confirmed){
+   note=others.length?"Still waiting on "+others.join(", "):extra.length?"Prerequisites done · "+extra.join("; "):"Prerequisites done · "+dependentStatus(entry);
+  }else note="Waiting on this task"+(others.length?" · Also waiting on "+others.join(", "):extra.length?" · "+extra.join("; "):" · No other prerequisite");
+  downstream.append(row(entry,note));
+ }
+ if(!children.length)downstream.append(make("p",{class:"small"},confirmed?"No directly linked next tasks.":"No directly linked unfinished tasks."));
+ if(!hubConfirmed||g.current==="pending")wrapper.append(make("p",{class:"dep-caution small"},"Status is not confirmed by the Hub. Dependencies may have changed."));
+ wrapper.append(upstream,downstream);return wrapper;
+}
 function displayStatus(r){
  const actual=effectiveStatus(r,records());
  if(pending(r))return "queued";
@@ -98,6 +136,7 @@ function visible(kind){
 }
 function render(){
  if(!engine||!account)return;
+ const openDep=$("modal")?.querySelector(".dependency-panel");const openRecord=modalContext&&byId(records(),modalContext);if(openDep&&openRecord)openDep.replaceWith(dependencyPanel(openRecord));
  const s=engine.state;
  const preview=account.role==="admin"&&!!previewWorkspace;
  $("status").replaceChildren(make("strong",{},account.username+" · "+(preview?"Student view preview · read only":account.role)),make("div",{class:"small"},statusMessage+" · "+s.queue.length+" queued · "+s.conflicts.length+" conflicts"));
@@ -138,7 +177,7 @@ function render(){
   sort.addEventListener("change",()=>{boardSort=sort.value;render();});
   content.append(make("div",{class:"row compact"},field("Sort tasks",sort),text("Tap a task to see what to do.")));
   const group=["Waiting","Ready","In progress","Review","Done"];
-  const actual=r=>{if(!r.isIdea&&(hasPendingDependency(r)&&validApproval(r,records())||validApproval(r,records())&&!hubConfirmed))return "Waiting";return boardStatus(r,records());};
+  const actual=r=>{const g=graphFor(r);if(!r.isIdea&&(g.current==="pending"||g.current==="unverified"||g.waiting.length&&["Ready","In progress","Done"].includes(boardStatus(r,records()))))return "Waiting";return boardStatus(r,records());};
   const next=list.filter(r=>["Ready","In progress"].includes(actual(r))&&!r.isIdea).sort((a,b)=>(actual(a)==="In progress"?0:1)-(actual(b)==="In progress"?0:1)||sortByDue(a,b));
   if(next.length)content.append(make("section",{class:"next-task"},make("div",{},make("strong",{},"Next up"),make("p",{},next[0].title+" · "+title(next[0].workspaceId))),btn("Open task",()=>detail(next[0].id),"primary")));
   else content.append(make("p",{class:"small"},"No ready tasks in this view. Check Waiting for what needs to happen first."));
@@ -151,9 +190,10 @@ function render(){
 }
 function recordCard(r){
  const q=pending(r),state=displayStatus(r),task=r.kind==="task";
+ const graph=task?graphFor(r):null;
  const progress=r.checklist?.length?String(r.checklist.filter(c=>c.done).length)+"/"+r.checklist.length+" checklist":"No checklist";
  const wait=task&&boardStatus(r,records())==="Waiting"?startReasons(r,records()):[];if(task&&r.status==="approved"&&!validApproval(r,records()))wait.push("Prior completion stale; inspect and restart.");
- return make("button",{type:"button",class:"record","data-status":state,"data-pending":!!q,onclick:()=>{if(q&&r.rev===0){if(!previewWorkspace)queueDetail(q);return;}detail(r.id);}},make("strong",{},r.title),make("div",{},r.kind==="requirement"?chip(r.priority):null,task?(q?chip("Queued","pending"):state==="cached-approved"?chip("Last confirmed done"):null):chip(state),r.due?chip("Due "+r.due):null),make("p",{class:"small"},task?[title(r.workspaceId),r.projectId?title(r.projectId):""].filter(Boolean).join(" · "):metadata(r)),task?make("div",{class:"progress-label"},progress):null,...wait.slice(0,3).map(x=>make("p",{class:"small waiting-reason"},x)),!task&&r.blocker?make("p",{class:"small"},"Blocked: "+r.blocker):null);
+ return make("button",{type:"button",class:"record","data-status":state,"data-pending":!!q,onclick:()=>{if(q&&r.rev===0){if(!previewWorkspace)queueDetail(q);return;}detail(r.id);}},make("strong",{},r.title),make("div",{},r.kind==="requirement"?chip(r.priority):null,task?(q?chip("Queued","pending"):state==="cached-approved"?chip("Last confirmed done"):null):chip(state),r.due?chip("Due "+r.due):null,graph&&hubConfirmed&&graph.current==="incomplete"&&graph.holding.length?chip("Blocking "+graph.holding.length,"dep-badge"):null),make("p",{class:"small"},task?[title(r.workspaceId),r.projectId?title(r.projectId):""].filter(Boolean).join(" · "):metadata(r)),task?make("div",{class:"progress-label"},progress):null,...wait.slice(0,3).map(x=>make("p",{class:"small waiting-reason"},x)),!task&&r.blocker?make("p",{class:"small"},"Blocked: "+r.blocker):null);
 }
 function shiftDate(day,days){const d=new Date(day+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);}
 function timeline(){
@@ -162,7 +202,7 @@ function timeline(){
  const timelineStatus=r=>pending(r)||hasPendingDependency(r)?"Queued":validApproval(r,records())&&!hubConfirmed?"Last confirmed":boardStatus(r,records());
  const wrap=make("section",{},make("h2",{},"Season timeline"),text("See when work happens, what runs together and what must finish first."),make("div",{class:"row"},btn("← Earlier",()=>{timelineOffset--;render();}),chip(start+" → "+shiftDate(start,span-1)),btn("Later →",()=>{timelineOffset++;render();}),btn("First dates",()=>{timelineOffset=0;render();}),btn(timelineMode==="days"?"Weeks":"Days",()=>{timelineMode=timelineMode==="days"?"weeks":"days";timelineOffset=0;render();})));
  const table=make("table",{class:"timeline-table "+(timelineMode==="days"?"timeline-daily":"")},make("thead",{},make("tr",{},make("th",{},"Workspace / task"),...weeks.map(w=>make("th",{},w.slice(5))),make("th",{},"Waits for"))));
- const tb=make("tbody");for(const r of items){if(!r.startDate)continue;const end=scheduleEnd(r),warnings=scheduleWarnings(r,records());tb.append(make("tr",{},make("th",{},btn(r.title,()=>detail(r.id)),make("div",{class:"small"},title(r.workspaceId)+" · "+timelineStatus(r)),make("div",{class:"small"},r.startDate+" → "+end+(r.resourceName?" · "+r.resourceName:""))),...weeks.map(w=>make("td",{class:r.startDate<=shiftDate(w,step-1)&&end>=w?"timeline-bar timeline-"+timelineStatus(r).replace(" ","-").toLowerCase():""},r.startDate<=shiftDate(w,step-1)&&end>=w?(r.milestone||r.kind==="gate"?"◆":""):"")),make("td",{},...r.links.map(id=>make("div",{class:"small"},"→ "+title(id)+(validApproval(byId(records(),id),records())?" ✓":""))),...warnings.map(w=>make("div",{class:"waiting-reason"},w)))));}
+ const tb=make("tbody");for(const r of items){if(!r.startDate)continue;const end=scheduleEnd(r),warnings=scheduleWarnings(r,records());tb.append(make("tr",{},make("th",{},btn(r.title,()=>detail(r.id)),make("div",{class:"small"},title(r.workspaceId)+" · "+timelineStatus(r)),make("div",{class:"small"},r.startDate+" → "+end+(r.resourceName?" · "+r.resourceName:""))),...weeks.map(w=>make("td",{class:r.startDate<=shiftDate(w,step-1)&&end>=w?"timeline-bar timeline-"+timelineStatus(r).replace(" ","-").toLowerCase():""},r.startDate<=shiftDate(w,step-1)&&end>=w?(r.milestone||r.kind==="gate"?"◆":""):"")),make("td",{},...r.links.map(id=>make("div",{class:"small"},"→ "+title(id)+(dependencyState(byId(records(),id),records(),{confirmed:hubConfirmed,uncertain:hasPendingDependency})==="complete"?" ✓":""))),...warnings.map(w=>make("div",{class:"waiting-reason"},w)))));}
  table.append(tb);wrap.append(make("div",{class:"timeline-scroll"},table));const unscheduled=items.filter(r=>!r.startDate);wrap.append(box("Unscheduled committed work",text("Open a record to assign start date, duration and resource."),...unscheduled.map(recordCard),unscheduled.length?null:text("All scheduled.")));return wrap;
 }
 function dashboard(){
@@ -193,14 +233,14 @@ function conflictDetail(c){
 function detail(id){
  const r=byId(records(),id);if(!r)return;
  const q=pending(r),cf=conflicts(r),status=effectiveStatus(r,records()),basis=Object.fromEntries(r.links.map(k=>[k,byId(records(),k)?.rev||0]));
- const body=make("div",{},make("div",{class:"row"},chip(r.kind==="task"&&!q?(validApproval(r,records())&&!hubConfirmed?"Last confirmed done":boardStatus(r,records())):displayStatus(r),displayStatus(r)),r.kind==="requirement"?chip(r.priority):null,q?chip("Queued: "+q.action,"pending"):null),text(r.kind==="task"?[title(r.workspaceId),r.projectId?title(r.projectId):""].filter(Boolean).join(" · "):metadata(r)));
+ const body=make("div",{},make("div",{class:"row"},chip(r.kind==="task"&&!q?(hasPendingDependency(r)?"Pending verification":validApproval(r,records())&&!hubConfirmed?"Last confirmed done":boardStatus(r,records())):displayStatus(r),displayStatus(r)),r.kind==="requirement"?chip(r.priority):null,q?chip("Queued: "+q.action,"pending"):null),text(r.kind==="task"?[title(r.workspaceId),r.projectId?title(r.projectId):""].filter(Boolean).join(" · "):metadata(r)));
  const info=make("dl");for(const [k,v]of [["Due",r.due],["What done looks like",r.acceptance],["Blocker",r.blocker],["Resource",r.resourceName?(r.resourceName+(r.resourceReady===false?" · unavailable":" · available")):""]])if(v)info.append(make("dt",{},k),make("dd",{},v));body.append(info);
  const advanced=make("details",{class:"panel"},make("summary",{},"Details & history"),text("Revision "+r.rev),r.details?text(r.details):null,r.evidence?text("Evidence: "+r.evidence):null,r.revisionLabel?text("Release revision: "+r.revisionLabel):null,r.startDate?text(r.startDate+" → "+scheduleEnd(r)):null,r.recipientId?text("Receiving workspace: "+title(r.recipientId)):null);
 
  if(r.checklist.length)body.append(make("h3",{},"Checklist · "+r.checklist.filter(c=>c.done).length+"/"+r.checklist.length),...r.checklist.map((c,i)=>make("label",{class:"task-check"},make("input",{type:"checkbox",checked:c.done,disabled:!!previewWorkspace||!!q||!!cf.length||!canEdit(account,r)||["approved","submitted"].includes(r.status),onchange:async e=>{try{engine.enqueue("checklist",r.id,{checklistIndex:i,checked:e.target.checked},"",{baseRev:r.rev});detail(r.id);await syncNow();if(modalContext===r.id)detail(r.id);}catch(err){say(err.message);detail(r.id);}}}),c.text)));
- if(r.links.length)body.append(make("h3",{},"Waiting for / depends on"),...r.links.map(k=>btn(title(k)+" · "+(validApproval(byId(records(),k),records())?"complete":"pending"),()=>detail(k))));
+ if(WORK.includes(r.kind))body.append(dependencyPanel(r));
  if(r.traceIds.length)advanced.append(make("h3",{},"Related evidence / traceability"),...r.traceIds.map(k=>btn(title(k),()=>detail(k))));
- const inverse=records().filter(x=>x.traceIds?.includes(r.id)||x.links?.includes(r.id));if(inverse.length)advanced.append(make("h3",{},"Linked from"),...inverse.map(x=>btn(x.title,()=>detail(x.id))));
+ const inverse=records().filter(x=>x.traceIds?.includes(r.id));if(inverse.length)advanced.append(make("h3",{},"Linked from"),...inverse.map(x=>btn(x.title,()=>detail(x.id))));
  if(WORK.includes(r.kind)){const reasons=readiness(r,records());if(reasons.length&&r.status==="in-progress")body.append(make("p",{class:"small"},reasons.join(" · ")));}
  const actions=make("div",{class:"actions"});
  async function act(action,reason=""){try{engine.enqueue(action,r.id,{},reason,{baseRev:r.rev,reviewBasis:basis});if(["start","complete"].includes(action)){detail(r.id);await syncNow();if(modalContext===r.id)detail(r.id);}else{closeModal();await syncNow();}}catch(e){say(e.message);}}
