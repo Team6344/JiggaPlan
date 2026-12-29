@@ -24,7 +24,7 @@ test("local accounts, no default password, server authorization",()=>{
   assert.equal(apply(s,lead,"t-build","edit",{title:"Unauthorized"}).ok,false);
   assert.equal(apply(s,lead,"t-design","edit",{title:"CAD edit"}).ok,true);
   assert.equal(apply(s,lead,"ws-cad","edit",{title:"No"}).ok,false);
-  assert.equal(apply(s,mentor,"ws-cad","edit",{title:"No"}).ok,false);
+  assert.equal(apply(s,mentor,"ws-cad","edit",{title:"Coach planning edit"}).ok,true);
   assert.throws(()=>s.createAccount(lead,{username:"another",password,role:"admin"}),/Admin/);
   s.disableAccount(admin,"cad-lead");assert.throws(()=>s.session(login.token),/Sign in/);
  }finally{s.close();}

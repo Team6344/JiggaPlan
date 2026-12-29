@@ -33,7 +33,7 @@ Beta 1 uses the unchanged release source, version `v0.0.1-beta.1`. It is **not**
    | Variable (optional) | JIGGAPLAN_ALLOWED_HOSTS | Your trusted hostname(s), comma-separated, without scheme or port |
 
    Private IPv4 addresses work without the optional hostname variable. Optional extra parameters: `--cap-drop=ALL --security-opt=no-new-privileges --read-only --tmpfs /tmp`. In Advanced View, set WebUI to `http://[IP]:[PORT:8787]/`.
-4. Apply. When the container starts, go to `http://YOUR_UNRAID_PRIVATE_IP:8787/` from your trusted home LAN (substitute the host port you chose). Log in as **coach** with the password above. If it will not start, check logs and `/data` permission ownership. The password initializes only on an empty database.
+4. Apply. When the container starts, go to `http://YOUR_UNRAID_PRIVATE_IP:8787/` from your trusted home LAN (substitute the host port you chose). For a new Beta 11.1 installation log in as **admin** with the password above. An upgraded installation keeps its original alias and password (often legacy **coach**, with Admin role). Open Settings > Local accounts to provision group accounts with unique passwords. If it will not start, check logs and `/data` permission ownership. The password initializes only on an empty database.
 
 ## Optional template
 

@@ -12,9 +12,9 @@ export function accountWorkspaceIds(account){
 }
 export function canEdit(account,record){
  if(!account||record.status==="archived")return false;
- if(account.role==="admin")return true;
+ if(account.role==="admin"||account.role==="mentor")return true;
  if(!WORK.includes(record.kind))return false;
- return account.role==="mentor"||account.role==="lead"&&accountWorkspaceIds(account).includes(record.workspaceId);
+ return account.role==="lead"&&accountWorkspaceIds(account).includes(record.workspaceId);
 }
 // Derived readiness prevents stale approvals after any prerequisite revision changes.
 // Server and client run the same rule. Queued operations never create green status.

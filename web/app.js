@@ -36,7 +36,7 @@ function showLogin(pref={},message=""){
  syncCondition="normal";delete document.documentElement.dataset.syncCondition;$("login").hidden=false;$("shell").hidden=true;$("syncbar").hidden=true;$("login").replaceChildren();
  let stored;try{stored=JSON.parse(localStorage.getItem(pointer));}catch{}
  const form=make("form"),hub=make("input",{id:"hub-url",type:"url",placeholder:"http://192.168.1.10:8787",autocomplete:"url",required:native,value:pref.hub||stored?.hub||""});
- const user=make("input",{id:"username",required:true,autocomplete:"username",value:pref.username||stored?.username||"coach"});
+ const user=make("input",{id:"username",required:true,autocomplete:"username",value:pref.username||stored?.username||"admin"});
  const pass=make("input",{id:"password",type:"password",required:true,autocomplete:"current-password"});
  form.append(make("h2",{},"Connect to your local Hub"),text("Sign in once on each device. After a successful sync, work can be cached and queued offline."),make("p",{class:"warning"},"Home Lab only. Use fictional aliases and sample data; do not enter actual student information. HTTP is for a trusted test LAN only."),
   native?field("Hub address",hub):make("p",{class:"small"},"Browser uses this Hub's origin. Trusted HTTPS is needed for offline shell caching."),
@@ -113,7 +113,7 @@ function viewOf(key){return key?.startsWith("view:")?customViews.find(v=>v.id===
 function previewAccount(key){return key?.startsWith("account:")?previewAccounts.find(a=>a.username===key.slice(8)&&a.role==="lead"&&a.active):null;}
 function scopeIds(){if(authInvalid||!account||!["lead","mentor","admin"].includes(account.role))return [];if(account?.role==="lead")return accountWorkspaceIds(account);if(previewWorkspace)return previewWorkspace.startsWith("view:")?(viewOf(previewWorkspace)?.workspaceIds||[]):previewWorkspace.startsWith("account:")?accountWorkspaceIds(previewAccount(previewWorkspace)):[previewWorkspace];return null;}
 function scopeTitle(){if(previewWorkspace)return viewOf(previewWorkspace)?.name||previewAccount(previewWorkspace)?.username||title(previewWorkspace);return account?.viewName||title(account?.workspaceId);}
-function roleName(a){return a.role==="admin"?"Mentor · Admin":a.role==="mentor"?"Mentor":"Student";}
+function roleName(a){return a.role==="admin"?"Admin":a.role==="mentor"?"Coach":"Student";}
 function scopedRecord(r){const scope=scopeIds();return scope===null||scope.includes(r.workspaceId)||scope.includes(r.id);}
 function matchesSearch(r){return !taskSearch.trim()||r.title.toLocaleLowerCase().includes(taskSearch.trim().toLocaleLowerCase());}
 function filtered(r){return scopedRecord(r)&&r.status!=="archived"&&(!filters.season||r.seasonId===filters.season||r.id===filters.season)&&(!filters.workspace||r.workspaceId===filters.workspace||r.recipientId===filters.workspace||r.id===filters.workspace)&&(!filters.project||r.projectId===filters.project||r.id===filters.project);}
@@ -208,7 +208,7 @@ function render(){
  const openDep=$("modal")?.querySelector(".dependency-panel"),openRecord=modalContext&&byId(records(),modalContext);if(openDep&&openRecord)openDep.replaceWith(dependencyPanel(openRecord));const openOwner=$("modal")?.querySelector(".owner-panel");if(openOwner&&openRecord)openOwner.replaceWith(ownershipPanel(openRecord));
  try{
  const nav=$("nav");nav.replaceChildren();
- for(const [v,name]of Object.entries(labelMap)){if(v==="admin"&&(account.role==="lead"||preview))continue;nav.append(btn(name,()=>{view=v;if(v!=="flow")flowFull=false;render();},view===v?"active":""));}
+ for(const [v,name]of Object.entries(labelMap)){if(v==="admin"&&(account.role==="lead"||preview))continue;nav.append(btn(v==="admin"&&account.role==="mentor"?"Planning":name,()=>{view=v;if(v!=="flow")flowFull=false;render();},view===v?"active":""));}
  const fs=$("filters");fs.replaceChildren();
  const previewBar=$("preview-bar");previewBar.replaceChildren();
  if(account.role==="admin"){
@@ -292,8 +292,9 @@ function myWork(){
  const wrap=make("section",{class:"my-work"},make("h2",{},"My Work"));
  if(!info)wrap.append(make("p",{class:"warning"},"Task ownership requires the Beta 11 Hub. Upgrade the Hub and sync to enable assignments."));
  else{
-  wrap.append(make("p",{class:"small"},previewWorkspace&&!person?"Workspace preview · team assignments and unassigned tasks; no individual account selected.":("Signed-in work: "+person?.username)+(previewWorkspace?" · read-only preview":"")));
+  wrap.append(make("p",{class:"small"},previewWorkspace&&!person?"Workspace preview · team assignments and unassigned tasks; no individual account selected.":(person?.role==="lead"?"Group account: ":"Signed-in work: ")+person?.username+(previewWorkspace?" · read-only preview":person?.role==="lead"?" · shared group activity, not individual attribution":"")));
   const mine=items.filter(r=>metricStatus(r)!=="Done"&&(ownershipState(r)==="account"&&person&&r.owner.username===person.username||ownershipState(r)==="workspace"&&workspaceMember));
+  wrap.append(make("p",{class:"small"},(person?"Assigned directly to this account: "+mine.filter(r=>ownershipState(r)==="account").length+" · ":"")+"Workspace Team: "+mine.filter(r=>ownershipState(r)==="workspace").length));
   const due=mine.filter(r=>dueWarning(r).label),unassigned=items.filter(r=>["unassigned","review"].includes(ownershipState(r))&&metricStatus(r)!=="Done");
   const row=(name,list,open=false)=>{const node=make("details",{class:"panel my-work-group"},make("summary",{},name+" · "+list.length),...list.map(recordCard));node.open=open;return node;};
   wrap.append(row("Ready and in progress",mine.filter(r=>["Ready","In progress"].includes(metricStatus(r))),true),row("Waiting / review",mine.filter(r=>["Waiting","Review"].includes(metricStatus(r)))),row("Due soon / overdue",due),row("Unassigned / review ownership",unassigned));
@@ -394,10 +395,10 @@ function dashboard(){
  const stat=(value,name)=>box(name,make("div",{class:"metric"},value));
  const wrap=make("div",{},make("h2",{},"Season dashboard"),make("div",{class:"grid"},stat(open.length,"Open work"),stat(work.length-open.length,"Hub-confirmed approved"),stat(due.length,"Due / overdue"),stat(blocked.length,"Blocked / gated")));
  const ws=active("workspace").filter(w=>!filters.season||w.seasonId===filters.season);wrap.append(box("Subteam workspaces",make("div",{class:"grid"},...ws.map(w=>btn(w.title,()=>{filters.season=w.seasonId;filters.workspace=w.id;view="task";render();})))));
- for(const [name,items]of [["Mentor review queue",work.filter(r=>r.status==="submitted")],["Cross-team handoffs",work.filter(r=>r.kind==="handoff")],["Engineering gates",work.filter(r=>r.kind==="gate")],["Meeting cycle",work.filter(r=>r.kind==="meeting")]]){
+ for(const [name,items]of [["Coach review queue",work.filter(r=>r.status==="submitted")],["Cross-team handoffs",work.filter(r=>r.kind==="handoff")],["Engineering gates",work.filter(r=>r.kind==="gate")],["Meeting cycle",work.filter(r=>r.kind==="meeting")]]){
   wrap.append(box(name,...items.slice(0,8).map(recordCard),items.length?null:text("Nothing queued")));
  }
- wrap.append(box("Local practice data",text("Admin can create seasons, projects and workspaces. Leads can edit their own subteam's work, complete ordinary tasks or submit formal work for review, and see other workspaces. Mentor/Admin approval is authoritative only after Hub acknowledgment."),btn("Task board",()=>{view="task";render();},"primary")));
+ wrap.append(box("Local practice data",text("Admin and Coach can create seasons, projects and workspaces. Students can edit their own subteam's work, complete ordinary tasks or submit formal work for review, and see other workspaces. Coach/Admin approval is authoritative only after Hub acknowledgment."),btn("Task board",()=>{view="task";render();},"primary")));
  return wrap;
 }
 function queueDetail(q){
@@ -463,7 +464,7 @@ function detail(id){
   }else if(canEdit(account,r)&&r.kind!=="task"&&WORK.includes(r.kind)&&["draft","returned","needs-review"].includes(status))actions.append(btn("Submit for review",()=>act("submit")));
   if(canApprove(account)&&status==="submitted"&&WORK.includes(r.kind))actions.append(btn("Approve",()=>act("approve"),"primary",readiness(r,records()).length>0));
   if(canApprove(account)&&["submitted","approved","needs-review"].includes(status)&&WORK.includes(r.kind))actions.append(btn("Return for correction",()=>reasonPrompt("Return for correction",v=>act("return",v)),"danger"));
-  if(account.role==="admin"&&r.status!=="archived")actions.append(btn("Archive",()=>reasonPrompt("Archive record",v=>act("archive",v)),"danger"));
+  if(canApprove(account)&&r.status!=="archived")actions.append(btn("Archive",()=>reasonPrompt("Archive record",v=>act("archive",v)),"danger"));
  }
  body.append(actions);
  if(q)body.append(text("Queued operation awaits Hub acknowledgment. No further action on this record until resolved."));
@@ -481,7 +482,8 @@ function reasonPrompt(name,callback){
  openModal(name,make("div",{},field("Reason",input),btn(name,()=>{if(!input.value.trim()){say("Enter a reason");return;}callback(input.value.trim());},"danger")));
 }
 function editor(existing,kind){
- if(previewWorkspace){say("Read-only student preview. Return to Admin or sign in as a lead.");return;}
+ if(previewWorkspace){say("Read-only student preview. Return to Admin or sign in to a group account.");return;}
+ if(!existing&&kind==="task"&&ownershipInfo()?.accountFlow!==1||account.role==="mentor"&&["season","workspace","project"].includes(kind)&&ownershipInfo()?.accountFlow!==1){say("Upgrade Hub to Beta 11.1 and sync first.");return;}
  const r=existing||{kind,seasonId:filters.season||active("season")[0]?.id||"",workspaceId:filters.workspace||(account.role==="lead"&&accountWorkspaceIds(account).length===1?accountWorkspaceIds(account)[0]:""),projectId:filters.project,priority:"Should",phase:"before",checklist:[],links:[],traceIds:[]};
  const form=make("form",{class:"form-grid"}),fields={},advanced=make("details",{class:"full panel"},make("summary",{},"Advanced options")),advForm=make("div",{class:"form-grid"});
  advanced.append(advForm);
@@ -506,8 +508,9 @@ function editor(existing,kind){
    add("resourceReady","Resource available / assigned",make("input",{type:"checkbox",checked:r.resourceReady!==false}));
   }
   if(kind==="task"){
+   if(!existing)add("ownershipChoice","Initial owner",choose([["workspace","Workspace Team (default)"],["unassigned","Unassigned"]],"workspace"));
    add("isIdea","Optional idea (not committed)",make("input",{type:"checkbox",checked:!!r.isIdea}));
-   add("requiresReview","Mentor signoff required",make("input",{type:"checkbox",checked:!!r.requiresReview,disabled:!!r.requiresReview&&!canApprove(account)}));
+   add("requiresReview","Coach signoff required",make("input",{type:"checkbox",checked:!!r.requiresReview,disabled:!!r.requiresReview&&!canApprove(account)}));
   }
   add("revisionLabel","Drawing / release revision",inp(r.revisionLabel,80));
   if(kind==="meeting")add("phase","Meeting phase",choose([["before","Before meeting"],["during","During meeting"],["after","After meeting"]],r.phase||"before"));
@@ -568,31 +571,36 @@ function customViewEditor(existing,onSaved){
  openModal(existing?"Edit custom view":"New custom view",body);
 }
 function accountEditor(existing,onSaved){
- const user=make("input",{value:existing?.username||"",placeholder:"fictional-lead",autocomplete:"off",disabled:!!existing,"aria-label":"Fictional alias"});
- const password=make("input",{type:"password",placeholder:"12 or more characters",autocomplete:"new-password","aria-label":"Password"});
- const type=choose([["student","Student"],["mentor","Mentor"]],existing&&existing.role!=="lead"?"mentor":"student",{"aria-label":"Account type"});
- const admin=make("input",{type:"checkbox",checked:existing?.role==="admin","aria-label":"Admin permission"});
+ if(ownershipInfo()?.accountFlow!==1){say("Upgrade the Hub to Beta 11.1 and sync before account setup.");return;}
+ const user=make("input",{value:existing?.username||"",placeholder:"mechanical-student",autocomplete:"off",disabled:!!existing,"aria-label":"Fictional alias"});
+ const password=make("input",{type:"password",placeholder:"12 or more unique characters",autocomplete:"new-password","aria-label":"Password"});
+ const type=choose([["admin","Admin"],["coach","Coach"],["student","Student"]],existing?existing.role==="admin"?"admin":existing.role==="mentor"?"coach":"student":"student",{"aria-label":"Account type"});
  const assignment=choose([["","Choose workspaces directly"],...customViews.map(v=>["view:"+v.id,v.name])],existing?.viewId?"view:"+existing.viewId:"",{"aria-label":"View preset"});
- const workspaces=make("div",{class:"link-picker account-workspaces"});
- const initial=new Set(existing?accountWorkspaceIds(existing):[]);
+ const workspaces=make("div",{class:"link-picker account-workspaces"}),initial=new Set(existing?accountWorkspaceIds(existing):[]);
  for(const w of active("workspace"))workspaces.append(make("label",{},make("input",{type:"checkbox",value:w.id,checked:initial.has(w.id)}),w.title));
  function chosen(){return [...workspaces.querySelectorAll("input:checked")].map(x=>x.value);}
  function selectPreset(){const v=viewOf(assignment.value);if(v)for(const c of workspaces.querySelectorAll("input"))c.checked=v.workspaceIds.includes(c.value);}
  assignment.addEventListener("change",selectPreset);
  workspaces.addEventListener("change",()=>{const v=viewOf(assignment.value),ids=chosen();if(v&&(ids.length!==v.workspaceIds.length||ids.some(w=>!v.workspaceIds.includes(w))))assignment.value="";});
- const adminField=field("Admin permission",admin),viewField=make("div",{class:"full"},field("Optional view preset",assignment),make("h3",{},"Assigned workspaces"),make("p",{class:"small"},"Check one or more. Editing a preset selection saves a custom scope for this account."),workspaces);
- function show(){adminField.hidden=type.value!=="mentor";viewField.hidden=type.value!=="student";if(type.value!=="mentor")admin.checked=false;}
+ const viewField=make("div",{class:"full"},field("Optional view preset",assignment),make("h3",{},"Assigned workspaces"),make("p",{class:"small"},"Choose one or more active workspaces. Group accounts are shared by a workspace; audit identifies the group alias, not individual students."),workspaces);
+ const roleHelp=text("");function show(){viewField.hidden=type.value!=="student";roleHelp.textContent=type.value==="admin"?"Admin: accounts, permissions, backups, system settings and all planning.":type.value==="coach"?"Coach: manage season, workspaces, projects and all work; review and approve. No account or system administration.":"Student: manage tasks only in checked workspaces. No system settings or formal approval.";}
  type.addEventListener("change",show);show();
- const body=make("div",{class:"form-grid"},field("Fictional alias",user),existing?null:field("Password",password),field("Account type",type),adminField,viewField,
- make("p",{class:"full small"},"Students manage checked workspaces. Mentors review and approve. Only designated mentors need Admin permission."),
- make("div",{class:"full"},btn(existing?"Save account":"Create local account",async()=>{try{const role=type.value==="student"?"lead":admin.checked?"admin":"mentor",preset=viewOf(assignment.value),ids=chosen();if(role==="lead"&&!ids.length)throw Error("Choose at least one workspace");await request(existing?"/api/accounts/edit":"/api/accounts","POST",{username:user.value.trim().toLowerCase(),password:password.value,role,viewId:role==="lead"&&preset?preset.id:"",workspaceIds:role==="lead"?ids:[]});password.value="";closeModal();say("Account saved on Hub");await onSaved();render();}catch(e){say(e.message);}},"primary"),btn("Cancel",closeModal)));
+ const templates=[{key:"coach",name:"Coach",alias:"shop-coach",type:"coach",ids:[]},{key:"admin",name:"Admin",alias:"admin",type:"admin",ids:[]},...active("workspace").map(w=>({key:w.id,name:w.title+" Student",alias:w.title.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,31)+"-student",type:"student",ids:[w.id]}))];
+ for(const [key,name,canonical]of [["technical","Technical Lead",["ws-strategy","ws-cad","ws-mechanical","ws-electrical","ws-programming"]],["business","Business Lead",["ws-business","ws-fundraising","ws-marketing"]]]){const ids=canonical.filter(id=>active("workspace").some(w=>w.id===id));if(ids.length)templates.push({key:"group:"+key,name,alias:key+"-lead",type:"student",ids});}
+ const template=choose([["","Custom account"],...templates.map(t=>[t.key,t.name+(previewAccounts.some(a=>a.username===t.alias)?" · alias already exists":"")])],"",{"aria-label":"Standard account template"});
+ template.addEventListener("change",()=>{const t=templates.find(x=>x.key===template.value);if(!t)return;user.value=t.alias;type.value=t.type;assignment.value="";for(const c of workspaces.querySelectorAll("input"))c.checked=t.ids.includes(c.value);password.value="";password.type="password";show();});
+ const generate=btn("Generate unique password",()=>{const bytes=crypto.getRandomValues(new Uint8Array(18));password.value=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");password.type="text";password.focus();password.select();});
+ const body=make("div",{class:"form-grid"},existing?null:make("div",{class:"full"},field("Standard account template",template),text("Template preselects the alias, role and workspace checkboxes. Change the alias if it is already taken. No account is created until you save.")),field("Fictional alias",user),existing?null:make("div",{},field("Password",password),generate,make("p",{class:"small"},"Use a different password per account. Record it securely before saving.")),field("Account type",type),viewField,make("div",{class:"full small"},roleHelp),
+ make("div",{class:"full"},btn(existing?"Save account":"Create local account",async()=>{try{const role=type.value,preset=viewOf(assignment.value),ids=chosen();if(role==="student"&&!ids.length)throw Error("Choose at least one workspace");await request(existing?"/api/accounts/edit":"/api/accounts","POST",{username:user.value.trim().toLowerCase(),password:password.value,role,viewId:role==="student"&&preset?preset.id:"",workspaceIds:role==="student"?ids:[]});password.value="";closeModal();say("Account saved on Hub. Sign into its assigned group tablet.");await onSaved();render();}catch(e){say(e.message);}},"primary"),btn("Cancel",closeModal)));
  openModal(existing?"Edit account":"New account",body);
 }
+
 function adminPage(){
- const wrap=make("div",{},make("h2",{},"Settings"));
+ const wrap=make("div",{},make("h2",{},account.role==="mentor"?"Coach planning":"Settings"));
  const legacy=make("details",{class:"panel"},make("summary",{},"Advanced / older records"),text("Previously created requirements, decisions, handoffs, gates, evidence and meetings remain available here. Linked prerequisites are also accessible from task detail."));
  for(const kind of WORK.filter(k=>k!=="task")){const list=visible(kind).filter(matchesSearch);if(list.length)legacy.append(box(kindLabel[kind],...list.map(recordCard)));}
- if(account.role!=="admin"){wrap.append(legacy);return wrap;}
+ const planning=()=>box("Configure season, subteams and projects",...["season","workspace","project"].map(kind=>make("section",{},make("div",{class:"row"},make("h3",{},kindLabel[kind]),btn("+ Add "+kindLabel[kind],()=>editor(null,kind),"primary",!engine.state.epoch||!!previewWorkspace)),...active(kind).map(recordCard))));
+ if(account.role!=="admin"){if(ownershipInfo()?.accountFlow===1)wrap.append(planning());else wrap.append(text("Upgrade Hub to Beta 11.1 for Coach planning access."));wrap.append(legacy);return wrap;}
  const reset=make("section",{class:"panel"},make("h3",{},"Replace demo with Beta 3 sample"),text("Only for fictional test data. This permanently replaces all existing tasks and task history. Existing accounts and assigned workspaces are retained when possible. Back up first and resolve queued edits on every device."));
  let backup=null;const phrase=make("input",{placeholder:"Type RESET SAMPLE DATA","aria-label":"Reset confirmation",disabled:true});const saved=make("input",{type:"checkbox",disabled:true});const go=btn("Reset to Beta 3 sample data",async()=>{try{if(!backup||!saved.checked||phrase.value!=="RESET SAMPLE DATA")throw Error("Save backup, check confirmation and type RESET SAMPLE DATA");if(engine.state.queue.length||engine.state.conflicts.length)throw Error("Resolve this device queue and conflicts first");await request("/api/reset-sample","POST",{confirm:phrase.value,epoch:backup.epoch,cursor:backup.cursor});view="task";filters={season:"",workspace:"",project:""};say("Beta 3 sample data loaded");await syncNow();}catch(e){say(e.message);}},"danger",true);
  function enable(){go.disabled=!backup||!saved.checked||phrase.value!=="RESET SAMPLE DATA";}
@@ -600,7 +608,7 @@ function adminPage(){
  reset.append(btn("Export current data before reset",async()=>{try{if(engine.state.queue.length||engine.state.conflicts.length)throw Error("Resolve this device queue and conflicts first");backup=await request("/api/export");download("JiggaPlan-before-Beta3-reset.json",backup);saved.disabled=false;phrase.disabled=false;enable();}catch(e){say(e.message);}},"primary"),field("I saved the backup and want to replace the fictional demo",saved),field("Confirmation",phrase),go);
  wrap.append(reset);
 
- wrap.append(box("Configure season, subteams and projects",...["season","workspace","project"].map(kind=>make("section",{},make("div",{class:"row"},make("h3",{},kindLabel[kind]),btn("+ Add "+kindLabel[kind],()=>editor(null,kind),"primary",!engine.state.epoch||!!previewWorkspace)),...active(kind).map(recordCard)))));
+ wrap.append(planning());
  const viewsList=make("div"),accounts=make("div");
  function showViews(){
   viewsList.replaceChildren(...customViews.map(v=>make("div",{class:"row panel"},make("div",{},make("strong",{},v.name),make("p",{class:"small"},v.workspaceIds.map(title).join(" · "))),btn("Edit view",()=>customViewEditor(v,()=>{showViews();accountsLoad();})),btn("Delete view",async()=>{if(!confirm("Delete this unused view?"))return;try{await request("/api/views/delete","POST",{id:v.id});await loadViews();showViews();accountsLoad();}catch(e){say(e.message);}},"danger"))));
@@ -611,7 +619,7 @@ function adminPage(){
   catch(e){accounts.replaceChildren(text(e.message));}
  }
  const viewSection=box("Custom views",text("Group selected workspaces into one reusable student view. Changes apply to every account assigned to that view."),viewsList,btn("+ New view",()=>customViewEditor(null,()=>{showViews();accountsLoad();}),"primary"));
- const accountSection=box("Local accounts",text("Use fictional aliases. Choose Student or Mentor; only designated mentors need Admin permission."),accounts,btn("+ New account",()=>accountEditor(null,accountsLoad),"primary"));
+ const accountSection=box("Local accounts",text("Choose Admin, Coach or Student. Provision standard workgroup accounts with unique passwords, then sign into each group tablet. Shared accounts produce group-level audit; coaches and admins use separate accounts. Existing accounts are not overwritten."),accounts,btn("+ New account",()=>accountEditor(null,accountsLoad),"primary"));
  wrap.insertBefore(viewSection,wrap.children[1]||null);wrap.insertBefore(accountSection,wrap.children[2]||null);
  loadViews().then(showViews).catch(e=>say(e.message));accountsLoad();
  const audit=make("details",{class:"panel"},make("summary",{},"User Audit"),text("Read-only task activity and permission changes. No passwords, tokens, attendance or personal tracking."));

@@ -56,7 +56,7 @@ function validateRef(record,records){
  const visited=new Set(),stack=[...record.links];while(stack.length){const key=stack.pop();if(key===record.id)fail("Circular prerequisite");if(visited.has(key))continue;visited.add(key);stack.push(...(records.find(x=>x.id===key)?.links||[]));}
 }
 export class Store{
- constructor(file,{adminPassword,demo=false,sampleProvider=fictionalSample}={}){
+ constructor(file,{adminPassword,demo=false,sampleProvider=fictionalSample,bootstrapUsername="coach"}={}){
   if(file!==":memory:")mkdirSync(dirname(file),{recursive:true});
   this.db=new DatabaseSync(file);
   this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=4000;");
@@ -71,10 +71,11 @@ export class Store{
   CREATE TABLE IF NOT EXISTS account_scopes(username TEXT PRIMARY KEY,workspaces TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS config_audit(seq INTEGER PRIMARY KEY AUTOINCREMENT,actor TEXT NOT NULL,stamp TEXT NOT NULL,action TEXT NOT NULL,target TEXT NOT NULL,summary TEXT NOT NULL,affected TEXT NOT NULL);`);
   if(!this.db.prepare("SELECT username FROM accounts WHERE role='admin'").get()){
+   if(!userPattern.test(bootstrapUsername))fail("Invalid bootstrap Admin alias",500);
    if(!adminPassword)fail("Set a unique JIGGAPLAN_ADMIN_PASSWORD to initialize the Hub",500);
    const hashed=passwordHash(adminPassword);
    this.tx(()=>{
-    this.db.prepare("INSERT INTO accounts VALUES(?,?,?,?,1)").run("coach","admin","",hashed);
+    this.db.prepare("INSERT INTO accounts VALUES(?,?,?,?,1)").run(bootstrapUsername,"admin","",hashed);
     this.setMeta("epoch",randomUUID());
     if(demo)this.seedSample(sampleProvider(),"system");
    });
@@ -89,7 +90,7 @@ export class Store{
   for(const r of rows){if(r.status==="approved"&&(r.kind!=="task"||needsReview(r)||r.links.length||!validApproval(r,rows)))fail("Invalid completed fictional task",409);this.putRecord(r);this.event(r,actor,"seed","Fictional Beta 3 sample, not an actual approval or completed job");}
  }
  resetSample(actor,data){
-  if(actor.role!=="admin"||data?.confirm!=="RESET SAMPLE DATA")fail("Admin confirmation required",403);
+  if(this.account(actor.username)?.role!=="admin"||!this.account(actor.username)?.active||data?.confirm!=="RESET SAMPLE DATA")fail("Admin confirmation required",403);
   return this.tx(()=>{
    if(data.epoch!==this.epoch()||data.cursor!==this.cursor())fail("Data changed since backup. Export again and confirm.",409);
    const sample=fictionalSample(),known=new Set(sample.map(r=>r.id));
@@ -153,7 +154,7 @@ export class Store{
   const viewId=a.role==="lead"?assignment?.view_id||"":"";
   const direct=this.db.prepare("SELECT workspaces FROM account_scopes WHERE username=?").get(username);
   const workspaceIds=a.role==="lead"?(viewId?(view?.workspaceIds||[]):direct?JSON.parse(direct.workspaces):a.workspace?[a.workspace]:[]).filter(w=>this.workspaceActive(w)):[];
-  return {username:a.username,role:a.role,workspaceId:a.workspace,workspaceIds,viewId,viewName:viewId?view?.name||"Unavailable view":direct&&a.role==="lead"?"Custom workspace selection":"",active:!!a.active};
+  return {username:a.username,role:a.role,accountType:a.role==="admin"?"admin":a.role==="mentor"?"coach":"student",workspaceId:a.workspace,workspaceIds,viewId,viewName:viewId?view?.name||"Unavailable view":direct&&a.role==="lead"?"Custom workspace selection":"",active:!!a.active};
  }
  authenticate(username,password){
   const row=this.db.prepare("SELECT * FROM accounts WHERE username=?").get(typeof username==="string"?username:"");
@@ -176,11 +177,11 @@ export class Store{
   const allowed=new Set(workspaces.map(r=>r.id)),accounts=this.db.prepare("SELECT username FROM accounts WHERE active=1 ORDER BY username").all().map(r=>this.account(r.username));
   const eligibleByWorkspace=Object.fromEntries(workspaces.map(w=>[w.id,accounts.filter(a=>a.role==="lead"?a.workspaceIds.includes(w.id):fresh.role!=="lead").map(a=>a.username)]));
   const invalidOwnerIds=all.filter(r=>r.kind==="task"&&allowed.has(r.workspaceId)&&r.owner&&(r.owner.type==="review"||r.owner.workspaceId!==r.workspaceId||r.owner.type==="account"&&!this.ownerEligible(r.owner.username,r.workspaceId))).map(r=>r.id);
-  return{version:1,eligibleByWorkspace,invalidOwnerIds};
+  return{version:1,accountFlow:1,defaultTeamOwnership:true,eligibleByWorkspace,invalidOwnerIds};
  }
  listAccounts(actor){const current=this.account(actor.username);if(current?.role!=="admin"||!current.active)fail("Admin only",403);return this.db.prepare("SELECT username FROM accounts ORDER BY username").all().map(x=>this.account(x.username));}
  accountAssignment(data){
-  const role=data.role;if(!["admin","mentor","lead"].includes(role))fail("Choose Student or Mentor role");
+  const role=data.role==="coach"?"mentor":data.role==="student"?"lead":data.role;if(!["admin","mentor","lead"].includes(role))fail("Choose Admin, Coach or Student role");
   if(role!=="lead")return {role,workspaceId:"",viewId:"",direct:[]};
   const viewId=data.viewId?id(data.viewId):"",selected=Array.isArray(data.workspaceIds)?listIds(data.workspaceIds):null;
   if(viewId){
@@ -193,7 +194,7 @@ export class Store{
   return {role,workspaceId:ids.length===1?ids[0]:"",viewId:"",direct:ids.length>1?ids:[]};
  }
  scopeLabels(ids){return ids.map(w=>this.get(w)?.title||w).join(", ");}
- scopeSummary(a){return a.role==="lead"?"Student · "+(a.viewName?a.viewName+" · ":"")+this.scopeLabels(a.workspaceIds):a.role==="admin"?"Mentor with Admin permission":"Mentor";}
+ scopeSummary(a){return a.role==="lead"?"Student · "+(a.viewName?a.viewName+" · ":"")+this.scopeLabels(a.workspaceIds):a.role==="admin"?"Admin":"Coach";}
  configAudit(actor,action,target,summary,affected=[]){
   if(Number(this.db.prepare("SELECT COUNT(*) n FROM config_audit").get().n)>=MAX_HISTORY)fail("Configuration audit limit reached; back up the Hub",409);
   this.db.prepare("INSERT INTO config_audit(actor,stamp,action,target,summary,affected) VALUES(?,?,?,?,?,?)").run(actor,now(),action,target,summary,JSON.stringify(affected));
@@ -265,16 +266,16 @@ export class Store{
    if(current)fail("Record already exists",409);if(records.length>=MAX_RECORDS)fail("Dataset record limit reached");
    r={...normalizeFields({...op.fields,id:op.recordId}),status:"draft",rev:1,approvalBasis:{},updated:now()};
    if(!canEdit(actor,r))fail("Role cannot create this record",403);validateRef(r,records);
+   if(r.kind==="task"){const choice=op.fields?.ownershipChoice;if(choice!==undefined&&choice!=="workspace"&&choice!=="unassigned")fail("Choose Workspace Team or Unassigned");if(!r.isIdea&&choice!=="unassigned")r.owner={type:"workspace",workspaceId:r.workspaceId};}
   }else{
    if(!current)fail("Record missing",409);if(current.status==="archived")fail("Record archived",409);
    if(action==="edit"){
     if(!canEdit(actor,current))fail("Role cannot edit this record",403);
     const raw={...current,...op.fields,id:current.id,kind:current.kind};if(current.owner&&raw.workspaceId!==current.workspaceId)raw.owner={type:"review",workspaceId:raw.workspaceId};
     r={...normalizeFields(raw),status:"draft",rev:current.rev+1,approvalBasis:{},updated:now()};
-    if(current.requiresReview===true&&r.requiresReview===false&&!canApprove(actor))fail("Mentor or Admin must remove formal review requirement",403);
-    if(actor.role!=="admin"&&r.seasonId!==current.seasonId)fail("Only admin may move work between seasons",403);
+    if(current.requiresReview===true&&r.requiresReview===false&&!canApprove(actor))fail("Coach or Admin must remove formal review requirement",403);
+    if(actor.role==="lead"&&r.seasonId!==current.seasonId)fail("Only Admin or Coach may move work between seasons",403);
     if(actor.role==="lead"&&!canEdit(actor,r))fail("Destination workspace outside assigned view",403);
-    if(actor.role==="mentor"&&r.workspaceId!==current.workspaceId)fail("Only admin or scoped student may move work between workspaces",403);
     validateRef(r,records);
    }else if(action==="assign"){
     if(current.kind!=="task"||current.isIdea||!canEdit(actor,current))fail("Role cannot assign this task",403);
@@ -306,7 +307,7 @@ export class Store{
      r={...current,status:"in-progress",rev:current.rev+1,approvalBasis:{},updated:now()};
     }else{
      if(current.status!=="in-progress")fail("Start task first",409);
-     if(needsReview(current))fail("Submit this task for mentor review instead",409);
+     if(needsReview(current))fail("Submit this task for Coach review instead",409);
      const reasons=readiness(current,records);if(reasons.length)fail(reasons.join("; "),409);
      const basis=op.reviewBasis;
      if(!basis||Object.keys(basis).length!==current.links.length||current.links.some(k=>basis[k]!==this.get(k)?.rev))fail("Prerequisite revision changed; inspect and retry",409);
@@ -319,7 +320,7 @@ export class Store{
     if(current.isIdea)fail("Commit idea before submission");
     r={...current,status:"submitted",rev:current.rev+1,approvalBasis:{},updated:now()};
    }else if(action==="approve"||action==="return"){
-    if(!canApprove(actor)||!WORK.includes(current.kind))fail("Only mentor/admin may approve or return work",403);
+    if(!canApprove(actor)||!WORK.includes(current.kind))fail("Only Coach/Admin may approve or return work",403);
     if(action==="approve"){
      if(current.status!=="submitted")fail("Submit work for review before approval",409);
      const reasons=readiness(current,records);if(reasons.length)fail(reasons.join("; "),409);
@@ -333,7 +334,7 @@ export class Store{
      r={...current,status:"returned",rev:current.rev+1,approvalBasis:{},updated:now()};
     }
    }else if(action==="archive"){
-    if(actor.role!=="admin"||!reason)fail("Admin archive with reason required",403);
+    if(!canApprove(actor)||!reason)fail("Admin or Coach archive with reason required",403);
     if(current.kind==="workspace"&&(this.db.prepare("SELECT username FROM accounts WHERE role='lead' AND workspace=?").get(current.id)||[...this.db.prepare("SELECT workspaces FROM custom_views").all(),...this.db.prepare("SELECT workspaces FROM account_scopes").all()].some(v=>JSON.parse(v.workspaces).includes(current.id))))fail("Remove workspace from custom views and reassign accounts first",409);
     if(records.some(x=>x.id!==current.id&&x.status!=="archived"&&[x.seasonId,x.workspaceId,x.projectId,x.recipientId,...x.links,...x.traceIds].includes(current.id)))fail("Archive dependents or remove references first",409);
     r={...current,status:"archived",rev:current.rev+1,approvalBasis:{},updated:now()};
@@ -343,11 +344,11 @@ export class Store{
   this.putRecord(r);this.event(r,actor.username,action,action==="assign"?(r.owner?.type==="account"?"Assigned to "+r.owner.username:r.owner?.type==="workspace"?"Assigned to workspace team":"Unassigned"):reason);return r;
  }
  export(actor){
-  if(actor.role!=="admin")fail("Admin only",403);
+  if(this.account(actor.username)?.role!=="admin"||!this.account(actor.username)?.active)fail("Admin only",403);
   return{format:"jiggaplan-lab-backup-v1",records:this.records(),events:this.db.prepare("SELECT seq,record_id,actor,action,stamp,json,reason FROM events ORDER BY seq").all(),exportedAt:now(),epoch:this.epoch(),cursor:this.cursor()};
  }
  restore(actor,data,confirm){
-  if(actor.role!=="admin"||confirm!=="REPLACE TEST DATA")fail("Admin explicit restore confirmation required",403);
+  if(this.account(actor.username)?.role!=="admin"||!this.account(actor.username)?.active||confirm!=="REPLACE TEST DATA")fail("Admin explicit restore confirmation required",403);
   if(data?.format!=="jiggaplan-lab-backup-v1"||!Array.isArray(data.records)||data.records.length>MAX_RECORDS||!Array.isArray(data.events)||data.events.length>MAX_HISTORY)fail("Invalid backup format or limits");
   const records=data.records.map(raw=>{
    const r=normalizeFields(raw);if(!STATES.includes(raw.status)||!Number.isSafeInteger(raw.rev)||raw.rev<1||raw.rev>1e8)fail("Invalid record state/revision");

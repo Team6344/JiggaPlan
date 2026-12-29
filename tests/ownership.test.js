@@ -7,7 +7,7 @@ function setup(){const store=new Store(":memory:",{adminPassword:pass,demo:true}
  const same=store.createAccount(admin,{username:"cad-peer",role:"lead",workspaceId:"ws-cad",password:pass});
  const other=store.createAccount(admin,{username:"mech-student",role:"lead",workspaceId:"ws-mechanical",password:pass});
  const mentor=store.createAccount(admin,{username:"mentor-test",role:"mentor",password:pass});
- const r=store.operate(admin,{opId:"create-owner-fixture",recordId:"owner-fixture",baseRev:0,epoch:store.epoch(),action:"create",fields:{kind:"task",title:"Fictional owner fixture",seasonId:"season-demo",workspaceId:"ws-cad",acceptance:"Test only"}}).record;
+ const r=store.operate(admin,{opId:"create-owner-fixture",recordId:"owner-fixture",baseRev:0,epoch:store.epoch(),action:"create",fields:{kind:"task",title:"Fictional owner fixture",ownershipChoice:"unassigned",seasonId:"season-demo",workspaceId:"ws-cad",acceptance:"Test only"}}).record;
  let i=0;const operate=(actor,action,fields,baseRev=store.get(r.id).rev)=>store.operate(actor,{opId:"owner-op-"+(++i),recordId:r.id,baseRev,epoch:store.epoch(),action,fields});
  const owner=username=>({type:"account",workspaceId:r.workspaceId,username});return{store,admin,cad,same,other,mentor,r,operate,owner};}
 test("revision checked ownership, scoped aliases, forged assignment denied and no access expansion",()=>{const {store,admin,cad,same,other,mentor,r,operate,owner}=setup();try{

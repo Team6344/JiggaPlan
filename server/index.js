@@ -28,7 +28,7 @@ export function makeServer(store,{hosts=[]}={}){
   if(!hostAllowed(req.headers.host,hosts))return json(res,400,{error:"Hub host not authorized; add trusted hostname to JIGGAPLAN_ALLOWED_HOSTS"});
   let url;try{url=new URL(req.url,"http://localhost");}catch{return json(res,400,{error:"Invalid path"});}
   const path=url.pathname,method=req.method;
-  if(path==="/health")return json(res,200,{status:"ok",version:"0.0.1-beta.11"});
+  if(path==="/health")return json(res,200,{status:"ok",version:"0.0.1-beta.11.1"});
   if(path.startsWith("/api/")){
    const supplied=req.headers.origin;
    const native=supplied===originNative||supplied===originNativeSecure;
@@ -80,7 +80,7 @@ export function makeServer(store,{hosts=[]}={}){
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  const db=process.env.JIGGAPLAN_DB||"./data/jiggaplan.sqlite";
  try{
-  const store=new Store(db,{adminPassword:process.env.JIGGAPLAN_ADMIN_PASSWORD,demo:process.env.JIGGAPLAN_DEMO==="1"});
+  const store=new Store(db,{bootstrapUsername:"admin",adminPassword:process.env.JIGGAPLAN_ADMIN_PASSWORD,demo:process.env.JIGGAPLAN_DEMO==="1"});
   const hosts=(process.env.JIGGAPLAN_ALLOWED_HOSTS||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
   const server=makeServer(store,{hosts});server.listen(Number(process.env.PORT||8787),process.env.HOST||"0.0.0.0",()=>console.log("JiggaPlan Hub ready. Local test data only."));
   function close(){server.close(()=>{store.close();process.exit(0);});setTimeout(()=>process.exit(1),5000).unref();}
