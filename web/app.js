@@ -32,7 +32,7 @@ function closeModal(){if(typeof $("modal").close==="function")$("modal").close()
 $("close-modal").addEventListener("click",()=>{closeModal();render();});
 $("modal").addEventListener("cancel",()=>{modalContext="";});
 function showLogin(pref={},message=""){
- $("login").hidden=false;$("shell").hidden=true;$("login").replaceChildren();
+ $("login").hidden=false;$("shell").hidden=true;$("syncbar").hidden=true;$("login").replaceChildren();
  let stored;try{stored=JSON.parse(localStorage.getItem(pointer));}catch{}
  const form=make("form"),hub=make("input",{id:"hub-url",type:"url",placeholder:"http://192.168.1.10:8787",autocomplete:"url",required:native,value:pref.hub||stored?.hub||""});
  const user=make("input",{id:"username",required:true,autocomplete:"username",value:pref.username||stored?.username||"coach"});
@@ -75,7 +75,7 @@ function connect(hub,username,initial={}){
   if(changed||source==="local"||!busy)render();else renderStatus();
  }});
  engine=current;account=current.state.account;uiState=current.state;localStorage.setItem(pointer,JSON.stringify({hub,username,key}));
- $("login").hidden=true;$("shell").hidden=false;view="task";filters={season:"",workspace:account?.role==="lead"&&accountWorkspaceIds(account).length===1?accountWorkspaceIds(account)[0]:"",project:""};statusMessage="Cached workspace · sync to verify";render();
+ $("login").hidden=true;$("shell").hidden=false;$("syncbar").hidden=false;view="task";filters={season:"",workspace:account?.role==="lead"&&accountWorkspaceIds(account).length===1?accountWorkspaceIds(account)[0]:"",project:""};statusMessage="Cached workspace · sync to verify";render();
 }
 async function syncNow(){
  if(!engine||busy||authInvalid)return;
@@ -187,7 +187,7 @@ function render(){
  // Preserve explicit filters even if a delta, role edit or workspace removal
  // leaves no matching options. Choosing "All" is always an explicit user action.
  const seasons=active("season");if(seasons.length===1&&!filters.season)filters.season=seasons[0].id;
- const key=JSON.stringify([s.records,s.queue,s.conflicts,s.epoch,account.role,accountWorkspaceIds(account),account.viewName,view,filters,taskSearch,flowFull,flowHighlight,boardSort,timelineOffset,timelineMode,timelineFrom,timelineTo,flowFocus,flowZoom,localDay(),previewWorkspace,customViews,previewAccounts,hubConfirmed,authInvalid]);
+ const key=JSON.stringify([s.records,s.queue,s.conflicts,s.epoch,account.role,accountWorkspaceIds(account),account.viewName,view,filters,taskSearch,flowFull,flowHighlight,boardSort,timelineOffset,timelineMode,timelineFrom,timelineTo,flowFocus,localDay(),previewWorkspace,customViews,previewAccounts,hubConfirmed,authInvalid]);
  if(key===renderKey)return;renderKey=key;graphCache.clear();document.body.classList.toggle("flow-full-open",view==="flow"&&flowFull&&!authInvalid);
  const oldScroll={x:window.scrollX,y:window.scrollY,board:$("content").querySelector(".board")?.scrollLeft||0,timeline:$("content").querySelector(".timeline-scroll")?.scrollLeft||0,flowX:$("content").querySelector(".flow-scroll")?.scrollLeft||0,flowY:$("content").querySelector(".flow-scroll")?.scrollTop||0};
  const focused=document.activeElement,caret=focused?.id==="task-search"?[focused.selectionStart,focused.selectionEnd]:null,focusedId=focused?.getAttribute("data-record-id"),focusedLabel=focused?.getAttribute("aria-label");
@@ -293,15 +293,36 @@ function flow(){
  for(const r of map.values())rank(r);const lanes=new Map(),coords=new Map();
  const ordered=[...map.values()].sort((a,b)=>rank(a)-rank(b)||sortByDue(a,b));for(let level=0;level<=Math.max(0,...ranks.values());level++){const group=ordered.filter(r=>rank(r)===level);const average=r=>{const points=r.links.map(id=>coords.get(id)?.y).filter(v=>v!==undefined);return points.length?points.reduce((a,b)=>a+b,0)/points.length:0;};group.sort((a,b)=>average(a)-average(b)||sortByDue(a,b));for(const r of group){const x=level,y=lanes.get(x)||0;lanes.set(x,y+1);coords.set(r.id,{x:x*400+20,y:y*232+20});}}
  const width=Math.max(360,...[...coords.values()].map(p=>p.x+350)),height=Math.max(230,...[...coords.values()].map(p=>p.y+220));
- const wrap=make("section",{class:"flow-wrap"+(flowFull?" flow-full":""),"aria-label":"Flow view"},make("div",{class:"flow-heading"},make("h2",{},"Dependency flow"),btn(flowFull?"Exit fullscreen":"Fullscreen",()=>{flowFull=!flowFull;render();$("content").querySelector(".flow-full-toggle")?.focus({preventScroll:true});},"flow-full-toggle")),make("div",{class:"row flow-controls"},btn("−",()=>{flowZoom=Math.max(.35,flowZoom-.15);render();}),chip(Math.round(flowZoom*100)+"%"),btn("+",()=>{flowZoom=Math.min(1.75,flowZoom+.15);render();}),btn("100%",()=>{flowZoom=1;render();}),btn("Fit",()=>{flowZoom=Math.max(.15,Math.min(1,($( "content").querySelector(".flow-scroll")?.clientWidth||$("content").clientWidth-24)/width));render();}),btn("All tasks",()=>{flowFocus="";flowHighlight="";render();}),focused?chip("Focused: "+focused.title):null),make("p",{class:"small flow-legend"},"Arrows point to dependent tasks. Dashed cards are read-only dependency context. Swipe or drag empty space to pan."));
+ const zoomReadout=chip(Math.round(flowZoom*100)+"%");zoomReadout.setAttribute("aria-live","polite");zoomReadout.classList.add("flow-zoom-value");
+ const wrap=make("section",{class:"flow-wrap"+(flowFull?" flow-full":""),"aria-label":"Flow view"},make("div",{class:"flow-toolbar"},make("h2",{},"Dependency flow"),make("div",{class:"row flow-controls"},btn("−",()=>zoomAt(flowZoom/1.2)),zoomReadout,btn("+",()=>zoomAt(flowZoom*1.2)),btn("100%",()=>zoomAt(1)),btn("Fit",fit),btn("All tasks",()=>{flowFocus="";flowHighlight="";render();}),btn(flowFull?"Exit fullscreen":"Fullscreen",()=>{flowFull=!flowFull;render();$("content").querySelector(".flow-full-toggle")?.focus({preventScroll:true});},"flow-full-toggle")),focused?make("span",{class:"flow-focus-label",title:focused.title},"Focused: "+focused.title):null),make("p",{class:"small flow-legend"},"Arrows point to dependent tasks. Dashed cards are read-only context. Drag to pan or pinch to zoom."));
  const scroll=make("div",{class:"flow-scroll","aria-label":"Dependency graph"}),space=make("div",{class:"flow-space",style:"width:"+Math.ceil(width*flowZoom)+"px;height:"+Math.ceil(height*flowZoom)+"px"}),canvas=make("div",{class:"flow-canvas",style:"width:"+width+"px;height:"+height+"px;transform:scale("+flowZoom+")"});
  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("width",width);svg.setAttribute("height",height);svg.setAttribute("aria-hidden","true");svg.classList.add("flow-edges");
  for(const r of map.values())for(const id of r.links){if(!coords.has(id)||!coords.has(r.id))continue;const a=coords.get(id),b=coords.get(r.id),path=document.createElementNS(ns,"path"),x=a.x+332,y=a.y+88,z=b.x,t=b.y+88;path.setAttribute("d",`M ${x} ${y} C ${x+20} ${y}, ${z-20} ${t}, ${z-7} ${t} M ${z-15} ${t-5} L ${z-7} ${t} L ${z-15} ${t+5}`);if(focused||flowHighlight){const selected=focused?.id||flowHighlight;path.setAttribute("class",id===selected||r.id===selected?"flow-edge-active":"flow-edge-muted");}svg.append(path);}
  canvas.append(svg);
  for(const r of map.values()){const {x,y}=coords.get(r.id),g=graphFor(r),status=g.current==="pending"||g.current==="unverified"?"Verify after sync":g.waiting.length?"Waiting":boardStatus(r,all),due=dueWarning(r);canvas.append(make("article",{class:"flow-card "+(!own.has(r.id)?"flow-context ":"")+due.kind+(r.id===(focused?.id||flowHighlight)?" located-task":""),style:"left:"+x+"px;top:"+y+"px","data-flow-id":r.id},make("strong",{},r.title),make("div",{class:"small"},title(r.workspaceId)+" · "+status),due.label?make("div",{class:"small"},due.label):null,make("div",{class:"row"},btn("Open",()=>detail(r.id)),btn("Focus",()=>{flowFocus=r.id;flowJump=r.id;flowZoom=1;render();}))));}
  space.append(canvas);scroll.append(space);wrap.append(scroll);if(!map.size)wrap.append(text("No matching tasks in this view."));
- let drag=null;scroll.addEventListener("pointerdown",e=>{if(e.pointerType!=="mouse"||e.target.closest(".flow-card"))return;drag={x:e.clientX,y:e.clientY,left:scroll.scrollLeft,top:scroll.scrollTop};scroll.setPointerCapture(e.pointerId);});
- scroll.addEventListener("pointermove",e=>{if(drag){scroll.scrollLeft=drag.left+drag.x-e.clientX;scroll.scrollTop=drag.top+drag.y-e.clientY;}});for(const name of ["pointerup","pointercancel","lostpointercapture"])scroll.addEventListener(name,()=>drag=null);
+ // Zoom is an independent presentation update: keep card DOM, focus and sync stable.
+ function applyZoom(z){flowZoom=Math.max(.025,Math.min(2.5,z));space.style.width=Math.ceil(width*flowZoom)+"px";space.style.height=Math.ceil(height*flowZoom)+"px";canvas.style.transform="scale("+flowZoom+")";zoomReadout.textContent=Math.round(flowZoom*100)+"%";}
+ function zoomAt(z,x=scroll.clientWidth/2,y=scroll.clientHeight/2){const wx=(scroll.scrollLeft+x)/flowZoom,wy=(scroll.scrollTop+y)/flowZoom;applyZoom(z);scroll.scrollLeft=wx*flowZoom-x;scroll.scrollTop=wy*flowZoom-y;}
+ function fit(){if(!scroll.clientWidth||!scroll.clientHeight)return;applyZoom(Math.min(1,(scroll.clientWidth-4)/width,(scroll.clientHeight-4)/height));scroll.scrollLeft=0;scroll.scrollTop=0;}
+ const points=new Map();let panStart=null,pinchStart=null,moved=false,suppressUntil=0;
+ function relative(p){const b=scroll.getBoundingClientRect();return{x:p.x-b.left-scroll.clientLeft,y:p.y-b.top-scroll.clientTop};}
+ function pair(){const [a,b]=[...points.values()];return {mid:relative({x:(a.x+b.x)/2,y:(a.y+b.y)/2}),dist:Math.hypot(a.x-b.x,a.y-b.y)};}
+ function beginPinch(){const p=pair();pinchStart={dist:Math.max(1,p.dist),zoom:flowZoom,wx:(scroll.scrollLeft+p.mid.x)/flowZoom,wy:(scroll.scrollTop+p.mid.y)/flowZoom};panStart=null;moved=true;for(const id of points.keys())try{scroll.setPointerCapture(id);}catch{}}
+ scroll.addEventListener("pointerdown",e=>{
+  if(e.pointerType==="mouse"&&(e.button!==0||e.target.closest(".flow-card")))return;
+  if(!points.size){moved=false;suppressUntil=0;panStart={x:e.clientX,y:e.clientY,left:scroll.scrollLeft,top:scroll.scrollTop};}
+  points.set(e.pointerId,{x:e.clientX,y:e.clientY});if(points.size===2)beginPinch();
+ });
+ scroll.addEventListener("pointermove",e=>{
+  if(!points.has(e.pointerId))return;points.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(points.size>=2&&pinchStart){const p=pair();applyZoom(pinchStart.zoom*p.dist/pinchStart.dist);scroll.scrollLeft=pinchStart.wx*flowZoom-p.mid.x;scroll.scrollTop=pinchStart.wy*flowZoom-p.mid.y;e.preventDefault();return;}
+  if(panStart){const dx=e.clientX-panStart.x,dy=e.clientY-panStart.y;if(!moved&&Math.hypot(dx,dy)<8)return;moved=true;try{scroll.setPointerCapture(e.pointerId);}catch{}scroll.scrollLeft=panStart.left-dx;scroll.scrollTop=panStart.top-dy;e.preventDefault();}
+ });
+ function end(e){if(!points.has(e.pointerId))return;points.delete(e.pointerId);if(moved)suppressUntil=performance.now()+500;if(points.size>=2)beginPinch();else if(points.size===1){const p=[...points.values()][0];panStart={x:p.x,y:p.y,left:scroll.scrollLeft,top:scroll.scrollTop};pinchStart=null;}else{panStart=null;pinchStart=null;}}
+ for(const name of ["pointerup","pointercancel"])scroll.addEventListener(name,end);
+ scroll.addEventListener("click",e=>{if(moved&&performance.now()<suppressUntil){e.preventDefault();e.stopImmediatePropagation();}},true);
+
  return wrap;
 }
 function dashboard(){

@@ -28,7 +28,7 @@ export function makeServer(store,{hosts=[]}={}){
   if(!hostAllowed(req.headers.host,hosts))return json(res,400,{error:"Hub host not authorized; add trusted hostname to JIGGAPLAN_ALLOWED_HOSTS"});
   let url;try{url=new URL(req.url,"http://localhost");}catch{return json(res,400,{error:"Invalid path"});}
   const path=url.pathname,method=req.method;
-  if(path==="/health")return json(res,200,{status:"ok",version:"0.0.1-beta.8"});
+  if(path==="/health")return json(res,200,{status:"ok",version:"0.0.1-beta.9"});
   if(path.startsWith("/api/")){
    const supplied=req.headers.origin;
    const native=supplied===originNative||supplied===originNativeSecure;

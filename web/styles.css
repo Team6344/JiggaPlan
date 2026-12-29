@@ -153,3 +153,33 @@ body.flow-full-open #content>:not(.flow-full){visibility:hidden}
 #nav{gap:4px;flex-wrap:nowrap}#nav button{min-width:0;flex:1 1 0;white-space:nowrap}
 @media(min-width:1000px){#shell{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr)}#shell>.syncbar{grid-column:1}#shell>nav{grid-column:2;align-items:center}#shell>.warning,#filters,#content{grid-column:1/-1;width:100%}#shell>.warning{width:auto}}
 @media(max-width:550px){#nav button{padding:4px;font-size:12px}#preview-bar select{min-width:125px;max-width:160px}.syncbar .actions{width:100%;justify-content:space-between;flex-wrap:nowrap}.syncbar .actions button{font-size:12px;padding:4px 6px}}
+/* Beta9, suite-style integrated header (Grid stable model: small padding,
+   retain 44px hit areas). Labels stay readable, not compressed fonts. */
+.brand{gap:6px;padding:2px 8px;min-height:50px;flex-wrap:wrap;align-items:center}
+.brand img{width:74px;height:44px;padding:2px;flex:none}
+.brand h1{font-size:24px;white-space:nowrap}.brand .eyebrow{font-size:11px;line-height:1.1}
+.brand .badge{font-size:12px;margin-left:0;padding:3px 6px}
+.brand .syncbar{flex:1 1 430px;border:0;padding:0;background:none;min-width:0;gap:6px;justify-content:flex-end;flex-wrap:nowrap}
+.brand .syncbar #status{font-size:14px;flex:1 1 auto;min-width:130px;line-height:1.2}
+.brand .syncbar #status .small{font-size:13px}
+.brand .syncbar .actions{flex:none;gap:4px;flex-wrap:nowrap}.brand .syncbar button,.brand .syncbar select{font-size:14px;min-height:44px;padding:4px 8px}
+#shell{display:block}#shell>nav{padding:2px 8px}
+#shell>.warning{margin:2px 8px;padding:2px 6px;font-size:12px}
+.filters{padding:0 8px 2px;gap:4px;align-items:end}.filters label{font-size:13px;line-height:1.15}
+.filters select,.filters input,.filters button{font-size:16px;min-height:44px}
+main#content{padding:0 8px 14px}.board-toolbar{margin:0 0 2px}.board-toolbar label{font-size:14px}.board-toolbar select{font-size:16px}
+.next-task{margin:2px 0 4px}.record strong,.beta2-board .record strong{font-size:18px}.record .small,.record .progress-label{font-size:14px}
+.flow-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.flow-toolbar h2{font-size:21px;white-space:nowrap;margin:0}.flow-toolbar .flow-controls{margin:0;gap:3px;flex-wrap:wrap}
+.flow-toolbar button{min-height:44px;font-size:15px;padding:4px 9px}.flow-focus-label{font-size:14px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flow-legend{font-size:14px;margin:2px 0}
+.flow-scroll{height:clamp(260px,66vh,900px);max-height:none;touch-action:none;user-select:none;margin:2px 0;scrollbar-width:thin}
+.flow-space{overflow:hidden}.flow-card strong{font-size:19px}.flow-card .small{font-size:15px}
+.flow-full{padding:max(2px,env(safe-area-inset-top)) max(4px,env(safe-area-inset-right)) max(2px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left))!important}
+.flow-full .flow-toolbar{flex:0 0 auto;gap:4px}.flow-full .flow-toolbar h2,.flow-full .flow-legend,.flow-full .flow-focus-label{display:none}
+.flow-full .flow-controls{width:100%;justify-content:flex-start;flex-wrap:nowrap;overflow:auto;min-height:44px}
+.flow-full .flow-controls .flow-full-toggle{margin-left:auto;position:sticky;right:0;flex:none;background:#373352}
+.flow-full .flow-scroll{height:auto;min-height:0;margin:0;flex:1 1 0}
+.flow-zoom-value{font-size:14px;min-width:48px;text-align:center;white-space:nowrap;margin:0}
+@media(max-width:800px){.brand .syncbar{flex-basis:350px}.brand .syncbar .actions{flex:1 1 auto}.brand .syncbar #status{min-width:100px}.brand .syncbar #preview-bar select{min-width:115px;max-width:180px}}
+@media(max-width:550px){.brand{gap:4px}.brand img{width:56px}.brand .eyebrow{font-size:10px}.brand h1{font-size:22px}.brand .syncbar{flex-basis:100%;flex-wrap:wrap;justify-content:space-between}.brand .syncbar #status{flex:1 1 100%;font-size:13px}.brand .syncbar .actions{width:100%;justify-content:space-between}.brand .syncbar .actions button{font-size:14px}.filters label{font-size:13px}.flow-full .flow-controls button{font-size:13px;padding:4px 6px}.flow-full .flow-controls .flow-full-toggle{order:-1;margin-left:0;left:0;right:auto}.flow-toolbar h2{font-size:18px}.flow-card strong{font-size:19px}}
