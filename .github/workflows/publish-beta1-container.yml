@@ -1,0 +1,82 @@
+name: Publish JiggaPlan Beta 1 container
+on:
+  push:
+    paths:
+      - '.github/workflows/publish-beta1-container.yml'
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout exact released source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 075f107cd751a49f07c7aa2cfe770fd2bf46725c
+          persist-credentials: false
+      - name: Build Linux AMD64 image
+        run: |
+          test "$(git rev-parse HEAD)" = '075f107cd751a49f07c7aa2cfe770fd2bf46725c'
+          docker build --platform linux/amd64 \
+            --label org.opencontainers.image.source=https://github.com/Team6344/JiggaPlan \
+            --label org.opencontainers.image.revision=075f107cd751a49f07c7aa2cfe770fd2bf46725c \
+            --label org.opencontainers.image.version=0.0.1-beta.1 \
+            --label org.opencontainers.image.licenses=GPL-3.0-only \
+            -t ghcr.io/team6344/jiggaplan:0.0.1-beta.1 .
+      - name: Smoke-test real container and persistent data
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(docker image inspect --format '{{.Architecture}}' ghcr.io/team6344/jiggaplan:0.0.1-beta.1)" = amd64
+          test "$(docker image inspect --format '{{.Config.User}}' ghcr.io/team6344/jiggaplan:0.0.1-beta.1)" = node
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          export JIGGAPLAN_ADMIN_PASSWORD="$password"
+          mkdir -p "$RUNNER_TEMP/plan-data"
+          sudo chown 1000:1000 "$RUNNER_TEMP/plan-data"
+          sudo chmod 0700 "$RUNNER_TEMP/plan-data"
+          trap 'docker rm -f plan-test >/dev/null 2>&1 || true' EXIT
+          start() {
+            docker run --name plan-test -d -p 127.0.0.1:8787:8787 \
+              --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+              --mount "type=bind,source=$RUNNER_TEMP/plan-data,target=/data" \
+              -e JIGGAPLAN_ADMIN_PASSWORD -e JIGGAPLAN_DEMO=1 ghcr.io/team6344/jiggaplan:0.0.1-beta.1 >/dev/null
+            for i in {1..30}; do
+              if curl -fsS http://127.0.0.1:8787/health | jq -e '.status=="ok" and .version=="0.0.1-beta.1"' >/dev/null; then return 0; fi
+              sleep 1
+            done
+            docker logs plan-test
+            return 1
+          }
+          start
+          curl -fsS http://127.0.0.1:8787/ > "$RUNNER_TEMP/plan-home"
+          grep -q JiggaPlan "$RUNNER_TEMP/plan-home"
+          payload="$(jq -nc --arg password "$password" '{username:"coach",password:$password}')"
+          login() {
+            curl -fsS -H 'Content-Type: application/json' -d "$payload" http://127.0.0.1:8787/api/login | jq -e -r '.token'
+          }
+          token="$(login)"
+          echo "::add-mask::$token"
+          curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:8787/api/me | jq -e '.account.username=="coach"' >/dev/null
+          docker rm -f plan-test >/dev/null
+          test -s "$RUNNER_TEMP/plan-data/jiggaplan.sqlite"
+          start
+          token="$(login)"
+          echo "::add-mask::$token"
+          curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:8787/api/me | jq -e '.account.username=="coach"' >/dev/null
+          echo "PASS: AMD64, non-root, HTTP health, browser shell, admin login and persistent bind mount across recreate"
+      - name: Publish versioned container
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin
+          docker push ghcr.io/team6344/jiggaplan:0.0.1-beta.1
+          docker image inspect --format '{{join .RepoDigests "\n"}}' ghcr.io/team6344/jiggaplan:0.0.1-beta.1
+          docker logout ghcr.io
