@@ -1,13 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 import { KINDS,WORK,PRIORITIES,byId,canApprove,canEdit,effectiveStatus,validApproval,readiness,sortByDue,randomId,startReasons,needsReview,boardStatus,scheduleEnd,scheduleWarnings,dependencyState,dependencyGraph,accountWorkspaceIds } from "./model.js";
-import {reconcileAlerts,alertsFor} from "./alerts.js";
 import { SyncEngine,HubError,apiFactory,hubUrl,stateKey } from "./sync.js";
 const $=id=>document.getElementById(id);
 const native=location.hostname==="appassets.androidplatform.net";
 const pointer="jiggaplan.active.v1";
 let engine=null,request=null,account=null,view="task",filters={season:"",workspace:"",project:""},statusMessage="Offline cache · connect to Hub",lastSync="",busy=false,modalContext="",hubConfirmed=false,boardSort="due",timelineOffset=0,timelineMode="days",previewWorkspace="",savedAdminFilters=null,customViews=[],previewAccounts=[],uiState=null,renderKey="",authInvalid=false;
 let timelineFrom="",timelineTo="",timelineJump="",flowFocus="",flowZoom=1,checkTimer=null,graphCache=new Map();
-let syncCondition="normal",alertState=null,alertKey="";
+let syncCondition="normal";
 let taskSearch="",flowFull=false,flowJump="",boardJump="",flowHighlight="",searchTimer=null;
 const labelMap={task:"Board",mywork:"My Work",timeline:"Timeline",flow:"Flow",admin:"Settings"};
 const kindLabel={season:"Season",workspace:"Workspace / subteam",project:"Project",task:"Task",requirement:"Requirement",decision:"Concept decision",handoff:"Handoff",test:"Inspection / test evidence",gate:"Engineering gate",meeting:"Meeting"};
@@ -64,7 +63,6 @@ function combinePending(snapshot,live){
 function connect(hub,username,initial={}){
  previewWorkspace="";savedAdminFilters=null;customViews=[];previewAccounts=[];graphCache.clear();taskSearch="";flowFocus="";flowFull=false;flowHighlight="";uiState=null;renderKey="";authInvalid=false;hubConfirmed=false;syncCondition=navigator.onLine===false?"offline":"normal";
  const key=stateKey(hub,username);
- alertKey=key+":alerts-v1";try{alertState=JSON.parse(localStorage.getItem(alertKey));}catch{alertState=null;}
  let current;const api=apiFactory(hub,()=>current?.state.token);request=api;
  current=new SyncEngine({storage:localStorage,key,initial:{hub,username,...initial},request:api,notify:(source)=>{
   if(engine!==current)return;const next=current.state.account,changed=account&&next&&!sameScope(account,next);
@@ -92,11 +90,10 @@ async function syncNow(){
    }
    // One atomic presentation commit after all pages/ACKs; no-op renders are skipped.
    uiState=current.state;hubConfirmed=navigator.onLine!==false;syncCondition=hubConfirmed?"normal":"offline";lastSync=new Date().toLocaleTimeString();statusMessage=hubConfirmed?"Hub confirmed · "+lastSync:"Offline / Hub unavailable · edits retained";say("");
-   if(hubConfirmed&&current.state.ownership?.readinessTools===1){alertState=reconcileAlerts(alertState,{account,records:current.state.records,epoch:current.state.epoch,day:localDay(),invalidOwnerIds:current.state.ownership.invalidOwnerIds});saveAlerts();}
   }
  }catch(e){
   if(engine!==current)return;hubConfirmed=false;uiState={...combinePending(uiState||current.state,current.state),ownership:current.state.ownership};
-  if(e.status===401||e.status===403){syncCondition="error";authInvalid=true;closeModal();statusMessage="Access needs verification · sign in again";}
+  if(e.status===401||e.status===403){syncCondition="error";authInvalid=true;try{current.save(s=>{s.alerts=null;s.alertReadQueue=[];},"alerts");}catch{}closeModal();statusMessage="Access needs verification · sign in again";}
   else if(e instanceof HubError&&e.status===0){syncCondition="offline";statusMessage="Offline / Hub unavailable · edits retained";}
   else{syncCondition="error";statusMessage="Sync error · edits retained";}
   say(e.message);
@@ -176,17 +173,20 @@ function visible(kind){
  for(const op of (uiState?.queue||[]))if(op.action==="create"&&op.fields.kind===kind&&!byId(list,op.recordId)&&filtered({...op.fields,id:op.recordId,status:"draft"}))list.push({...op.fields,id:op.recordId,rev:0,status:"draft",approvalBasis:{}});
  return list.sort(boardSort==="title"?(a,b)=>a.title.localeCompare(b.title):boardSort==="workspace"?(a,b)=>title(a.workspaceId).localeCompare(title(b.workspaceId))||sortByDue(a,b):sortByDue);
 }
-function saveAlerts(){try{localStorage.setItem(alertKey,JSON.stringify(alertState));}catch{say("Could not save alert read state on this device.");}}
-function currentAlerts(){return !authInvalid&&!previewWorkspace&&account&&uiState?.ownership?.readinessTools===1?alertsFor(alertState,account,uiState.epoch):[];}
+function markAlertsRead(ids){
+ try{engine.markAlertsRead(ids);renderStatus();if(modalContext==="alerts")showAlerts();if(!busy)syncNow();}
+ catch{say("Could not save alert read state on this device.");}
+}
+function currentAlerts(){return !authInvalid&&!previewWorkspace&&account&&uiState?.ownership?.hubAlerts===1&&uiState.epoch===engine?.state.epoch?engine.visibleAlerts().filter(e=>{const r=byId(records(),e.id);return r&&scopedRecord(r);}):[];}
 const alertLabels={"assigned":"Newly assigned","unblocked":"Newly unblocked","due-soon":"Due within 3 days","overdue":"Overdue"};
 function showAlerts(){
  if(authInvalid||previewWorkspace)return;
- const list=currentAlerts(),body=make("div",{},text(hubConfirmed?"Confirmed Hub alerts · read state is local to this device.":"Last confirmed alerts · offline/unverified; sync for current information."));
+ const list=currentAlerts(),body=make("div",{},text(hubConfirmed?"Confirmed Hub alerts · shared read status for this account.":"Last confirmed Hub alerts · offline/unverified; read acknowledgements sync when connected."));
  if(!list.length)body.append(text("No new alerts. Current deadlines and work remain visible on your Board."));
- if(list.length)body.append(btn("Mark all read",()=>{for(const event of list)event.read=true;saveAlerts();showAlerts();renderStatus();}));
+ if(list.some(e=>!e.read))body.append(btn("Mark all read",()=>markAlertsRead(list.filter(e=>!e.read).map(e=>e.eventId))));
  for(const event of [...list].reverse()){
   const r=byId(records(),event.id);if(!r||!scopedRecord(r))continue;
-  body.append(make("div",{class:"panel alert-row"},chip(alertLabels[event.type],event.type==="overdue"?"due-over":event.type==="due-soon"?"due-soon":""),make("strong",{},r.title),text(title(r.workspaceId)+" · "+event.day),btn(event.read?"Open task":"Open & mark read",()=>{event.read=true;saveAlerts();renderStatus();detail(r.id);}),event.read?null:btn("Mark read",()=>{event.read=true;saveAlerts();showAlerts();renderStatus();})));
+  body.append(make("div",{class:"panel alert-row"},chip(alertLabels[event.type],event.type==="overdue"?"due-over":event.type==="due-soon"?"due-soon":""),make("strong",{},r.title),text(title(r.workspaceId)+" · "+event.day),btn(event.read?"Open task":"Open & mark read",()=>{if(!event.read)markAlertsRead([event.eventId]);detail(r.id);}),event.read?null:btn("Mark read",()=>markAlertsRead([event.eventId]))));
  }
  openModal("Alerts",body,"alerts");
 }
@@ -194,7 +194,7 @@ $("alerts-button").addEventListener("click",showAlerts);
 function renderStatus(){
  if(!engine||!account)return;
  const s=engine.state,preview=account.role==="admin"&&!!previewWorkspace;
- const alertButton=$("alerts-button"),count=currentAlerts().filter(e=>!e.read).length;alertButton.hidden=authInvalid||preview||uiState?.ownership?.readinessTools!==1;const alertLabel="Alerts"+(count?" ("+count+")":"");if(alertButton.textContent!==alertLabel)alertButton.textContent=alertLabel;
+ const alertButton=$("alerts-button"),count=currentAlerts().filter(e=>!e.read).length;alertButton.hidden=authInvalid||preview||uiState?.ownership?.hubAlerts!==1;const alertLabel="Alerts"+(count?" ("+count+")":"");if(alertButton.textContent!==alertLabel)alertButton.textContent=alertLabel;
  const status=account.username+" · "+(preview?"Student view preview · read only":roleName(account)+(account.role==="lead"?" · "+scopeTitle():""));
  const condition=authInvalid||syncCondition==="error"||s.conflicts.length?"error":syncCondition;document.documentElement.dataset.syncCondition=condition;
  const message=(s.conflicts.length&&statusMessage.startsWith("Hub confirmed")?"Hub confirmed records only":statusMessage)+(s.conflicts.length?" · Sync error: review conflicts":"")+" · "+s.queue.length+" queued · "+s.conflicts.length+" conflicts";
@@ -648,6 +648,32 @@ function passwordReset(a,onSaved){
  const body=make("div",{},text("Reset "+a.username+" to a unique password. All of this account’s sessions will be revoked. Saved work remains; sign in again to review queued edits."),field("Replacement password",password),generate,btn("Reset password",async()=>{try{if(password.value.length<12)throw Error("Use at least 12 characters");await request("/api/accounts/password","POST",{username:a.username,password:password.value});password.value="";closeModal();say("Password reset. Existing sessions revoked.");await onSaved();}catch(e){say(e.message);}},"danger"),btn("Cancel",closeModal));
  openModal("Reset local password",body);
 }
+function attachmentStoragePanel(){
+ const MiB=1024*1024,usage=make("p",{role:"status","aria-live":"polite"},"Checking persistent Hub storage…");
+ const policy=make("p",{class:"small"}),error=make("p",{class:"small",role:"alert"});
+ const file=make("input",{type:"number",min:1,max:100,step:1,value:10,required:true,disabled:true}),total=make("input",{type:"number",min:1,max:16384,step:1,value:1024,required:true,disabled:true});
+ const form=make("form"),save=make("button",{type:"submit",class:"primary",disabled:true},"Save attachment limits");
+ let loading=false,lastAvailable=false;
+ const refresh=btn("Refresh attachment storage",()=>load());
+ const format=n=>n===null?"Unavailable":(n/MiB).toLocaleString(undefined,{maximumFractionDigits:2})+" MiB";
+ function show(data){
+  lastAvailable=data.available;
+  file.value=data.maxFileMiB;total.value=data.totalMiB;
+  usage.textContent=data.available?format(data.usedBytes)+" used of "+format(data.totalBytes)+" · "+format(data.remainingBytes)+" available for attachments ("+data.fileCount+" stored files; "+format(data.reservedBytes)+" reserved)":"Storage unavailable. Ask the host operator to check the persistent appdata directory and permissions.";
+  policy.textContent=data.available?"Appdata free space: "+format(data.diskFreeBytes)+" · "+format(data.diskReserveBytes)+" free-space reserve. Lowering a quota never deletes existing files.":"No file admission while storage is unavailable.";
+  file.disabled=total.disabled=save.disabled=!data.available;
+ }
+ async function load(next){
+  if(loading)return;loading=true;refresh.disabled=true;save.disabled=true;file.disabled=total.disabled=true;error.textContent="";
+  try{show(await request("/api/attachment-storage",next?"POST":"GET",next));if(next)error.textContent="Attachment storage limits saved.";}
+  catch(e){error.textContent=e.status===404?"Upgrade the Hub to Beta 13 to configure attachment limits.":e.message;file.disabled=total.disabled=save.disabled=!(next&&lastAvailable&&(e.status===400||e.status===409));}
+  finally{loading=false;refresh.disabled=false;}
+ }
+ form.addEventListener("submit",e=>{e.preventDefault();load({maxFileMiB:Number(file.value),totalMiB:Number(total.value)});});
+ form.append(field("Maximum file size (MiB)",file),field("Total attachment quota (MiB)",total),save,refresh);
+ const panel=box("Attachment storage",text("Evidence is reference-only in this beta. File upload/download remains disabled. Limits are stored on the Hub before enabling file uploads; no files are automatically downloaded or synchronized to tablets."),usage,policy,form,error);
+ load();return panel;
+}
 function adminPage(){
  const wrap=make("div",{},make("h2",{},account.role==="mentor"?"Coach planning":"Settings"));
  const legacy=make("details",{class:"panel"},make("summary",{},"Advanced / older records"),text("Previously created requirements, decisions, handoffs, gates, evidence and meetings remain available here. Linked prerequisites are also accessible from task detail."));
@@ -694,6 +720,7 @@ function adminPage(){
  audit.append(field("Filter by user",auditFilter),auditAccount,btn("Refresh audit",()=>auditLoad()),auditRows,more);
  wrap.insertBefore(audit,wrap.children[3]||null);
 
+ wrap.append(attachmentStoragePanel());
  const upload=make("input",{type:"file",accept:".json,application/json"}),confirmation=make("input",{placeholder:"Type REPLACE TEST DATA"});
  wrap.append(box("Backup and restore",text("Hub backup excludes account passwords and session tokens. Restore replaces the test dataset and forces prior approvals back to review. Other devices' old queued operations become conflicts."),
   btn("Export Hub JSON",async()=>{try{download("JiggaPlan-Hub-backup.json",await request("/api/export"));}catch(e){say(e.message);}},"primary"),

@@ -55,7 +55,7 @@ try{
  assert.equal(after.token,before.token);assert.deepEqual(after.records,before.records);assert.deepEqual(after.queue,before.queue);assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);
  console.log("PASS corrected APK native-origin upgrade opens cached board offline without clearing session or data");
  offline=false;await page.locator("#sync-now").click();await settled();await page.getByRole("button",{name:"Alerts",exact:true}).click();await page.getByText("No new alerts.",{exact:false}).waitFor();
- console.log("PASS corrected APK synchronizes with unchanged Beta 12 Hub and opens Alerts");
+ console.log("PASS corrected APK synchronizes with test Hub and opens Alerts");
  const fresh=await browser.newContext({viewport:{width:800,height:1280},hasTouch:true}),p=await fresh.newPage();
  await fresh.route(HOST+"/**",async route=>{const f=new URL(route.request().url()).pathname.slice(1)||"index.html";return fixedAllowed.has(f)?route.fulfill({status:200,contentType:mime(f),body:fromApk(newApk,newAssets,f)}):route.fulfill({status:404,body:""});});
  await p.goto(HOST+"/");await p.getByRole("heading",{name:"Connect to your local Hub"}).waitFor();await p.getByLabel("Hub address").waitFor();console.log("PASS corrected APK cold startup renders login on portrait tablet");

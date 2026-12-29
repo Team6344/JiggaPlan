@@ -1,1 +1,7 @@
-<bitmap xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/team_logo_icon" android:gravity="fill" />
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <bitmap android:src="@drawable/team_logo_icon" android:gravity="fill"/>
+    </item>
+    <item android:drawable="@drawable/lab_ribbon_legacy"/>
+</layer-list>

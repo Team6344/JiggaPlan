@@ -1,14 +1,16 @@
-# ⚡ JiggaPlan — Lab Beta 12
+# ⚡ JiggaPlan — Lab Beta 13
 
 **Yale Jiggawattz · FIRST Robotics Competition Team 6344**
 
-A local-first planning experiment. Beta 12 keeps the simpler everyday workflow
+A local-first planning experiment. Beta 13 keeps the simpler everyday workflow
 to four views: **Board**, **My Work**, **Timeline** and **Flow**. It is a home test with fictional data,
 not a school or competition production system.
 
 ## Start here
 
-- **Alerts:** foreground sync detects newly assigned work, newly cleared prerequisites, upcoming (within three local calendar days) and overdue deadlines. The first sync establishes a baseline instead of flooding you with old alerts; a scope change or restore starts a new baseline. Read state is per account on this device, shared-group alerts identify group work (not individual students). Offline alerts are last confirmed only. Current due warnings always remain on the board.
+- **Shared alerts:** the local Hub records assignments, newly cleared prerequisites, approaching deadlines and overdue tasks. The same account receives the same notifications and read status on every synchronized device. An upgrade or scope/epoch change establishes a baseline; offline acknowledgements are queued. See [Hub alerts](docs/HUB-ALERTS.md).
+- **Attachment storage safeguards:** Admin Settings includes configurable 10 MiB/file and 1 GiB total defaults, usage and free-space checks, and a private persistent `/data/attachments` location. Binary upload/download remains disabled until scoped file workflows are implemented. See [storage policy](docs/ATTACHMENT-STORAGE.md).
+- **LAB icon:** the Android test build has an orange LAB band on the launcher and a distinct JiggaPlan Lab label; no change to the package or signing identity.
 - **Evidence references:** add drawing/document/photo/other labels, references and revision to active work. References are text metadata; copy/select to open in your authorized document tool. No uploads, background retrieval, claims of physical proof, or automatic navigation. Existing text evidence remains; review is revision checked.
 - **Operational readiness:** Admin can reset active non-admin account passwords (all sessions revoked); host-only offline Admin recovery and full stopped-volume backups including account credentials (hashed), audit and permissions are documented in [local security & recovery](docs/LOCAL-SECURITY.md). This is still a home Lab candidate; secure school deployment requires physical testing and IT approval. Use trusted HTTPS on a private LAN; never expose the Hub publicly.
 
@@ -24,7 +26,7 @@ not a school or competition production system.
 - Search task names across Board, Timeline and Flow, within your assigned view and current filters. Clear to restore all matches.
 - The compact header and filters free tablet screen space. Flow defaults to readable 100% zoom, with optional Fit, focus and fullscreen. From task detail use Show on Board or Show in Flow to locate its card.
 
-Beta 12 retains your last fully rendered scoped view while synchronization runs, keeps explicit filters even when an intermediate delta has no matches, and only redraws when displayed data or authority changes. A revoked scope is removed promptly; offline or queued work is not shown as freshly confirmed.
+Beta 13 retains your last fully rendered scoped view while synchronization runs, keeps explicit filters even when an intermediate delta has no matches, and only redraws when displayed data or authority changes. A revoked scope is removed promptly; offline or queued work is not shown as freshly confirmed.
 
 - Open **Board** to see Waiting, Ready, In progress, Review and Done. The
   **Next up** card suggests actionable work in the current workspace/project.
@@ -46,9 +48,9 @@ Beta 12 retains your last fully rendered scoped view while synchronization runs,
 
 ## Existing Unraid installation
 
-**[Beta 12 upgrade guide](docs/UPGRADE-BETA12.md)**
+**[Beta 13 upgrade guide](docs/UPGRADE-BETA13.md)**
 
-The image is `ghcr.io/team6344/jiggaplan:0.0.1-beta.12` (after verified
+The image is `ghcr.io/team6344/jiggaplan:0.0.1-beta.13` (after verified
 publication). Sync clients, export and back up the old data before updating
 the existing container. Keep its `/data` mapping, credentials and ports.
 Startup never resets old records. Do not reset: the existing sample and all edits stay exactly as they were. Accounts retain
@@ -59,10 +61,9 @@ For new installs, see [Unraid installation](docs/UNRAID.md). Set a unique
 
 ## Sync display update
 
-Beta 12 retains the sync-time view flicker fix in the web interface and bundled Android UI. For Android use the separately built matching Beta 12 APK when available; update in place using the same signing identity. The web source preserves the previous Android shell metadata; the Android packaging variant sets the new manifest version. Trusted HTTPS
+Beta 13 retains the sync-time view flicker fix in the web interface and bundled Android UI. For Android use the matching Beta 13 APK; update in place using the same signing identity. The Android asset allowlist matches packaged assets and a regression test protects startup. Trusted HTTPS
 is needed for browser offline shell caching on your LAN (see
-[network/offline guidance](docs/NETWORK-AND-OFFLINE.md)). The Android directory
-is retained only as historical Beta 2 source and is not a Beta 12 Android build target without a packaging version update.
+[network/offline guidance](docs/NETWORK-AND-OFFLINE.md)).
 
 The Hub uses local SQLite, durable revision-checked operations, local offline
 queues and explicit conflicts. The app has no telemetry, account service, CDN,

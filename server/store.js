@@ -5,6 +5,11 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { KINDS,WORK,STATES,PRIORITIES,canApprove,canEdit,validApproval,readiness,startReasons,needsReview } from "../web/model.js";
 import { fictionalSample } from "./sample.js";
+import {reconcileAlerts,acknowledgeAlerts} from "../web/alerts.js";
+function hubDay(){
+ const parts=new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit",day:"2-digit",...(process.env.JIGGAPLAN_TIME_ZONE?{timeZone:process.env.JIGGAPLAN_TIME_ZONE}:{})}).formatToParts(new Date());
+ return ["year","month","day"].map(t=>parts.find(p=>p.type===t).value).join("-");
+}
 const idPattern=/^[a-zA-Z0-9-]{1,100}$/;
 const userPattern=/^[a-z0-9_-]{3,40}$/;
 const MAX_RECORDS=2000,MAX_HISTORY=50000;
@@ -67,8 +72,9 @@ function validateRef(record,records){
  const visited=new Set(),stack=[...record.links];while(stack.length){const key=stack.pop();if(key===record.id)fail("Circular prerequisite");if(visited.has(key))continue;visited.add(key);stack.push(...(records.find(x=>x.id===key)?.links||[]));}
 }
 export class Store{
- constructor(file,{adminPassword,demo=false,sampleProvider=fictionalSample,bootstrapUsername="coach"}={}){
+ constructor(file,{adminPassword,demo=false,sampleProvider=fictionalSample,bootstrapUsername="coach",alertDay=hubDay}={}){
   if(file!==":memory:")mkdirSync(dirname(file),{recursive:true});
+  this.alertDay=alertDay;this.alertsReady=false;
   this.db=new DatabaseSync(file);
   this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=4000;");
   this.db.exec(`CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
@@ -80,7 +86,8 @@ export class Store{
   CREATE TABLE IF NOT EXISTS custom_views(id TEXT PRIMARY KEY,name TEXT NOT NULL,workspaces TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS account_views(username TEXT PRIMARY KEY,view_id TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS account_scopes(username TEXT PRIMARY KEY,workspaces TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS config_audit(seq INTEGER PRIMARY KEY AUTOINCREMENT,actor TEXT NOT NULL,stamp TEXT NOT NULL,action TEXT NOT NULL,target TEXT NOT NULL,summary TEXT NOT NULL,affected TEXT NOT NULL);`);
+  CREATE TABLE IF NOT EXISTS config_audit(seq INTEGER PRIMARY KEY AUTOINCREMENT,actor TEXT NOT NULL,stamp TEXT NOT NULL,action TEXT NOT NULL,target TEXT NOT NULL,summary TEXT NOT NULL,affected TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS alert_state(username TEXT PRIMARY KEY,json TEXT NOT NULL);`);
   if(!this.db.prepare("SELECT username FROM accounts WHERE role='admin'").get()){
    if(!userPattern.test(bootstrapUsername))fail("Invalid bootstrap Admin alias",500);
    if(!adminPassword)fail("Set a unique JIGGAPLAN_ADMIN_PASSWORD to initialize the Hub",500);
@@ -93,6 +100,8 @@ export class Store{
   }
   if(!this.epoch())fail("Database requires recovery",500);
   this.initializeViews();
+  this.alertsReady=true;
+  this.tx(()=>{}); // establish each existing account baseline on upgrade/startup
  }
  seedSample(samples,actor){
   const rows=samples.map(sample=>({...normalizeFields(sample),rev:1,status:["in-progress","approved","submitted"].includes(sample.seedStatus)?sample.seedStatus:"draft",approvalBasis:{},updated:now()}));
@@ -122,7 +131,46 @@ export class Store{
   });
  }
  close(){this.db.close();}
- tx(f){this.db.exec("BEGIN IMMEDIATE");try{const v=f();this.db.exec("COMMIT");return v;}catch(e){this.db.exec("ROLLBACK");throw e;}}
+ tx(f,{alerts=true}={}){this.db.exec("BEGIN IMMEDIATE");try{const v=f();if(this.alertsReady&&alerts)this.refreshAllAlerts();this.db.exec("COMMIT");return v;}catch(e){this.db.exec("ROLLBACK");throw e;}}
+ alertAccounts(){
+  return new Map(this.db.prepare("SELECT username FROM accounts WHERE active=1").all().map(({username})=>[username,this.account(username)]));
+ }
+ alertSnapshot(account,records,accounts,day){
+  const previous=this.db.prepare("SELECT json FROM alert_state WHERE username=?").get(account.username)?.json;
+  const activeWorkspaces=new Set(records.filter(r=>r.kind==="workspace"&&r.status!=="archived").map(r=>r.id));
+  const invalidOwnerIds=records.filter(r=>{
+   if(r.kind!=="task"||!r.owner)return false;
+   const owner=r.owner,target=owner.type==="account"?accounts.get(owner.username):null;
+   return owner.type==="review"||owner.workspaceId!==r.workspaceId||!activeWorkspaces.has(r.workspaceId)||owner.type==="account"&&(!target||target.role==="lead"&&!target.workspaceIds.includes(r.workspaceId));
+  }).map(r=>r.id);
+  const state=reconcileAlerts(previous?JSON.parse(previous):null,{account,records,epoch:this.epoch(),day,invalidOwnerIds});
+  const serialized=JSON.stringify(state);
+  if(serialized!==previous)this.db.prepare("INSERT INTO alert_state VALUES(?,?) ON CONFLICT(username) DO UPDATE SET json=excluded.json").run(account.username,serialized);
+  return state;
+ }
+ refreshAllAlerts(){
+  const accounts=this.alertAccounts(),records=this.records(),day=this.alertDay();
+  this.db.exec("DELETE FROM alert_state WHERE username NOT IN (SELECT username FROM accounts WHERE active=1)");
+  for(const account of accounts.values())this.alertSnapshot(account,records,accounts,day);
+ }
+ alerts(actor,ack=null){
+  return this.tx(()=>{
+   const accounts=this.alertAccounts(),fresh=accounts.get(actor.username);
+   if(!fresh||fresh.role==="lead"&&!fresh.workspaceIds.length)fail("Sign in to the Hub",401);
+   const state=this.alertSnapshot(fresh,this.records(),accounts,this.alertDay());
+   let next=state;
+   if(ack!==null){
+    if(!ack||typeof ack.epoch!=="string"||typeof ack.scope!=="string"||!Array.isArray(ack.eventIds)||ack.eventIds.length>500||ack.eventIds.some(x=>typeof x!=="string"||!/^[a-f0-9-]{36}$/.test(x)))fail("Invalid alert acknowledgement");
+    // A stale epoch or scope is a no-op. Return the current authoritative
+    // feed so an offline client can safely discard its old acknowledgements.
+    if(ack.epoch===state.epoch&&ack.scope===state.scope){
+     next=acknowledgeAlerts(state,ack.eventIds);
+     if(JSON.stringify(next)!==JSON.stringify(state))this.db.prepare("UPDATE alert_state SET json=? WHERE username=?").run(JSON.stringify(next),fresh.username);
+    }
+   }
+   return {epoch:next.epoch,scope:next.scope,feed:next.feed.map(({eventId,id,type,day,read})=>({eventId,id,type,day,read}))};
+  },{alerts:false});
+ }
  setMeta(k,v){this.db.prepare("INSERT INTO meta VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(k,v);}
  epoch(){return this.db.prepare("SELECT value FROM meta WHERE key='epoch'").get()?.value;}
  records(){return this.db.prepare("SELECT json FROM records ORDER BY id").all().map(x=>JSON.parse(x.json));}
@@ -188,7 +236,7 @@ export class Store{
   const allowed=new Set(workspaces.map(r=>r.id)),accounts=this.db.prepare("SELECT username FROM accounts WHERE active=1 ORDER BY username").all().map(r=>this.account(r.username));
   const eligibleByWorkspace=Object.fromEntries(workspaces.map(w=>[w.id,accounts.filter(a=>a.role==="lead"?a.workspaceIds.includes(w.id):fresh.role!=="lead").map(a=>a.username)]));
   const invalidOwnerIds=all.filter(r=>r.kind==="task"&&allowed.has(r.workspaceId)&&r.owner&&(r.owner.type==="review"||r.owner.workspaceId!==r.workspaceId||r.owner.type==="account"&&!this.ownerEligible(r.owner.username,r.workspaceId))).map(r=>r.id);
-  return{version:1,accountFlow:1,defaultTeamOwnership:true,readinessTools:1,eligibleByWorkspace,invalidOwnerIds};
+  return{version:1,accountFlow:1,defaultTeamOwnership:true,readinessTools:1,hubAlerts:1,eligibleByWorkspace,invalidOwnerIds};
  }
  listAccounts(actor){const current=this.account(actor.username);if(current?.role!=="admin"||!current.active)fail("Admin only",403);return this.db.prepare("SELECT username FROM accounts ORDER BY username").all().map(x=>this.account(x.username));}
  accountAssignment(data){

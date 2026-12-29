@@ -25,7 +25,7 @@ test("revision checked ownership, scoped aliases, forged assignment denied and n
  }finally{store.close();}});
 test("owner queued assignment conflict/revocation and unsupported older Hub retain safe state",async()=>{const {store,admin,cad,same,r,operate,owner}=setup();try{
  const storage=new Map(),adapter={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
- let legacy=false,requests=0;const request=async(path,method,body)=>{if(path==="/api/me")return{account:store.account(cad.username),...(legacy?{}:{ownership:store.ownership(cad)})};if(path.startsWith("/api/pull"))return store.pull(Number(new URL(path,"http://hub").searchParams.get("after")),new URL(path,"http://hub").searchParams.get("epoch"));requests++;return store.operate(cad,body);};
+ let legacy=false,requests=0;const request=async(path,method,body)=>{if(path==="/api/me")return{account:store.account(cad.username),...(legacy?{}:{ownership:store.ownership(cad)})};if(path.startsWith("/api/pull"))return store.pull(Number(new URL(path,"http://hub").searchParams.get("after")),new URL(path,"http://hub").searchParams.get("epoch"));if(path==="/api/alerts")return store.alerts(cad,body??null);requests++;return store.operate(cad,body);};
  const engine=new SyncEngine({storage:adapter,key:"owner-test",initial:{account:cad,epoch:store.epoch(),records:store.records(),ownership:store.ownership(cad)},request});
  engine.enqueue("assign",r.id,{owner:owner(same.username)},"",{baseRev:r.rev});
  const restart=new SyncEngine({storage:adapter,key:"owner-test",initial:{},request});legacy=true;await assert.rejects(restart.sync(),/Upgrade the Hub/);assert.equal(restart.state.queue.length,1);assert.equal(requests,0);

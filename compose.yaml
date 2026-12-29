@@ -7,6 +7,7 @@ services:
     environment:
       JIGGAPLAN_ADMIN_PASSWORD: "${JIGGAPLAN_ADMIN_PASSWORD:?Set a unique local test password in .env}"
       JIGGAPLAN_DEMO: "${JIGGAPLAN_DEMO:-1}"
+      JIGGAPLAN_TIME_ZONE: "${JIGGAPLAN_TIME_ZONE:-}"
       JIGGAPLAN_ALLOWED_HOSTS: "${JIGGAPLAN_ALLOWED_HOSTS:-}"
       JIGGAPLAN_DB: /data/jiggaplan.sqlite
       PORT: 8787

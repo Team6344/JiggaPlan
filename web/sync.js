@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 import { randomId,byId } from "./model.js";
+import {alertScope,alertsFor,validAlertSnapshot} from "./alerts.js";
 const copy=x=>JSON.parse(JSON.stringify(x));
 const ownerInfo=x=>x?.version===1&&x.eligibleByWorkspace&&typeof x.eligibleByWorkspace==="object"&&Array.isArray(x.invalidOwnerIds)?x:null;
 export function hubUrl(value,native=false){
@@ -32,10 +33,48 @@ export class SyncEngine{
  constructor({storage,key,initial,request,notify=()=>{}}){
   this.storage=storage;this.key=key;this.request=request;this.notify=notify;this.running=false;
   let old;try{old=JSON.parse(storage.getItem(key));}catch{old=null;}
-  this.state={epoch:"",cursor:0,records:[],queue:[],conflicts:[],ownership:null,...old,...initial};
-  this.save(()=>{});
+  this.state={epoch:"",cursor:0,records:[],queue:[],conflicts:[],ownership:null,alerts:null,alertReadQueue:[],...old,...initial};
+  this.save(s=>this.sanitizeAlerts(s));
  }
  save(f,source="local"){const next=copy(this.state);f(next);this.storage.setItem(this.key,JSON.stringify(next));this.state=next;this.notify(source);}
+ sanitizeAlerts(s){
+  if(!s.account||!validAlertSnapshot(s.alerts)||s.alerts.scope!==alertScope(s.account)||s.alerts.epoch!==s.epoch){s.alerts=null;s.alertReadQueue=[];return;}
+  const ids=new Set(s.alerts.feed.filter(e=>!e.read).map(e=>e.eventId));
+  s.alertReadQueue=[...new Set(Array.isArray(s.alertReadQueue)?s.alertReadQueue.filter(id=>ids.has(id)):[])];
+ }
+ adoptAccount(s,me){
+  s.account=me.account;s.ownership=ownerInfo(me.ownership);
+  this.sanitizeAlerts(s);
+  if(me.epoch&&me.epoch!==s.epoch){s.alerts=null;s.alertReadQueue=[];}
+ }
+ visibleAlerts(){
+  if(this.state.ownership?.hubAlerts!==1||!this.state.account)return [];
+  const pending=new Set(this.state.alertReadQueue);
+  return alertsFor(this.state.alerts,this.state.account,this.state.epoch).map(e=>pending.has(e.eventId)?{...e,read:true}:e);
+ }
+ markAlertsRead(eventIds){
+  const eligible=new Set(this.visibleAlerts().filter(e=>!e.read).map(e=>e.eventId)),selected=[...new Set(eventIds.filter(id=>eligible.has(id)))];
+  if(!selected.length)return;
+  this.save(s=>{s.alertReadQueue=[...new Set([...s.alertReadQueue,...selected])];this.sanitizeAlerts(s);},"alerts");
+ }
+ async syncAlerts(){
+  if(this.state.ownership?.hubAlerts!==1)return;
+  const epoch=this.state.epoch,scope=alertScope(this.state.account),eventIds=[...this.state.alertReadQueue];
+  const result=await this.request("/api/alerts",eventIds.length?"POST":"GET",eventIds.length?{epoch,scope,eventIds}:undefined);
+  if(!validAlertSnapshot(result))throw new HubError("Invalid Hub alert response",502);
+  if(result.epoch!==epoch||result.scope!==scope){
+   this.save(s=>{s.alerts=null;s.alertReadQueue=[];},"alerts");
+   throw new HubError("Account scope or dataset changed during alert sync; retry to verify",409);
+  }
+  this.save(s=>{
+   // Keep read requests queued while this request was in flight; discard
+   // acknowledged/obsolete event IDs but never make a read event unread.
+   s.alerts=result;
+   const sent=new Set(eventIds);
+   s.alertReadQueue=s.alertReadQueue.filter(id=>!sent.has(id));
+   this.sanitizeAlerts(s);
+  },"alerts");
+ }
  upsert(state,record){
   if(!record)return;const old=state.records.findIndex(r=>r.id===record.id);if(old<0)state.records.push(record);else if(state.records[old].rev<=record.rev)state.records[old]=record;
  }
@@ -62,7 +101,7 @@ export class SyncEngine{
    this.save(s=>{
     if(data.epoch!==s.epoch&&s.epoch){for(const op of s.queue)s.conflicts.push({op,error:"Hub restored or replaced; review against current records",current:data.records.find(x=>x.id===op.recordId)||null});s.queue=[];}
     if(data.full)s.records=data.records;else for(const r of data.records)this.upsert(s,r);
-    s.epoch=data.epoch;s.cursor=data.cursor;
+    s.epoch=data.epoch;s.cursor=data.cursor;this.sanitizeAlerts(s);
    },"remote");
    if(!data.more)return;
   }
@@ -71,7 +110,7 @@ export class SyncEngine{
  async sync(){
   if(this.running)return;this.running=true;this.notify("sync");
   try{
-   const me=await this.request("/api/me");if(!me?.account||typeof me.account.username!=="string"||!["admin","mentor","lead"].includes(me.account.role))throw new HubError("Invalid Hub account response",502);this.save(s=>{s.account=me.account;s.ownership=ownerInfo(me.ownership);},"account");
+   const me=await this.request("/api/me");if(!me?.account||typeof me.account.username!=="string"||!["admin","mentor","lead"].includes(me.account.role))throw new HubError("Invalid Hub account response",502);this.save(s=>this.adoptAccount(s,me),"account");
    if(this.state.queue.some(op=>op.action==="evidence")&&this.state.ownership?.readinessTools!==1)throw new HubError("Upgrade the Hub to Beta 12; queued evidence remains saved",409);
    if(this.state.queue.some(op=>op.action==="assign")&&this.state.ownership?.version!==1)throw new HubError("Upgrade the Hub to Beta 11; queued assignments remain saved",409);
    if(this.state.ownership?.accountFlow!==1&&this.state.queue.some(op=>op.action==="create"&&op.fields?.ownershipChoice!==undefined||this.state.account?.role==="mentor"&&["season","workspace","project"].includes(op.fields?.kind||byId(this.state.records,op.recordId)?.kind)))throw new HubError("Upgrade Hub to Beta 11.1; queued planning edits remain saved",409);
@@ -89,7 +128,10 @@ export class SyncEngine{
    }
    await this.pull();
    // Scope can be revoked while a slow pull/ACK is in flight. Verify again before presentation commit.
-   const finalMe=await this.request("/api/me");if(!finalMe?.account||typeof finalMe.account.username!=="string"||!["admin","mentor","lead"].includes(finalMe.account.role))throw new HubError("Invalid Hub account response",502);this.save(s=>{s.account=finalMe.account;s.ownership=ownerInfo(finalMe.ownership);},"account");if(finalMe.epoch&&finalMe.epoch!==this.state.epoch)throw new HubError("Hub dataset changed during sync; retry to verify",409);return true;
+   const finalMe=await this.request("/api/me");if(!finalMe?.account||typeof finalMe.account.username!=="string"||!["admin","mentor","lead"].includes(finalMe.account.role))throw new HubError("Invalid Hub account response",502);this.save(s=>this.adoptAccount(s,finalMe),"account");if(finalMe.epoch&&finalMe.epoch!==this.state.epoch)throw new HubError("Hub dataset changed during sync; retry to verify",409);await this.syncAlerts();return true;
+  }catch(e){
+   if(e?.status===401||e?.status===403)this.save(s=>{s.alerts=null;s.alertReadQueue=[];},"alerts");
+   throw e;
   }finally{this.running=false;this.notify("sync");}
  }
 }
