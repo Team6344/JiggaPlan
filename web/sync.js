@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 import { randomId,byId } from "./model.js";
 const copy=x=>JSON.parse(JSON.stringify(x));
+const ownerInfo=x=>x?.version===1&&x.eligibleByWorkspace&&typeof x.eligibleByWorkspace==="object"&&Array.isArray(x.invalidOwnerIds)?x:null;
 export function hubUrl(value,native=false){
  if(!native)return "";
  const url=new URL(value);
@@ -31,7 +32,7 @@ export class SyncEngine{
  constructor({storage,key,initial,request,notify=()=>{}}){
   this.storage=storage;this.key=key;this.request=request;this.notify=notify;this.running=false;
   let old;try{old=JSON.parse(storage.getItem(key));}catch{old=null;}
-  this.state={epoch:"",cursor:0,records:[],queue:[],conflicts:[],...old,...initial};
+  this.state={epoch:"",cursor:0,records:[],queue:[],conflicts:[],ownership:null,...old,...initial};
   this.save(()=>{});
  }
  save(f,source="local"){const next=copy(this.state);f(next);this.storage.setItem(this.key,JSON.stringify(next));this.state=next;this.notify(source);}
@@ -40,6 +41,7 @@ export class SyncEngine{
  }
  enqueue(action,recordId,fields={},reason="",review={}){
   const current=byId(this.state.records,recordId);
+  if(action==="assign"&&this.state.ownership?.version!==1)throw Error("Upgrade the Hub to Beta 11 and sync before assigning tasks");
   const queued=this.state.queue.filter(x=>x.recordId===recordId);
   if((queued.length&&(action!=="checklist"||queued.some(x=>x.action!=="checklist")))||this.state.conflicts.some(x=>x.op.recordId===recordId))throw Error("Resolve the existing queued edit or conflict for this record first");
   if(!this.state.epoch)throw Error("Connect once to load this Hub before saving");
@@ -66,7 +68,8 @@ export class SyncEngine{
  async sync(){
   if(this.running)return;this.running=true;this.notify("sync");
   try{
-   const me=await this.request("/api/me");if(!me?.account||typeof me.account.username!=="string"||!["admin","mentor","lead"].includes(me.account.role))throw new HubError("Invalid Hub account response",502);this.save(s=>s.account=me.account,"account");
+   const me=await this.request("/api/me");if(!me?.account||typeof me.account.username!=="string"||!["admin","mentor","lead"].includes(me.account.role))throw new HubError("Invalid Hub account response",502);this.save(s=>{s.account=me.account;s.ownership=ownerInfo(me.ownership);},"account");
+   if(this.state.queue.some(op=>op.action==="assign")&&this.state.ownership?.version!==1)throw new HubError("Upgrade the Hub to Beta 11; queued assignments remain saved",409);
    await this.pull();
    while(this.state.queue.length){
     const op=this.state.queue[0];
@@ -81,7 +84,7 @@ export class SyncEngine{
    }
    await this.pull();
    // Scope can be revoked while a slow pull/ACK is in flight. Verify again before presentation commit.
-   const finalMe=await this.request("/api/me");if(!finalMe?.account||typeof finalMe.account.username!=="string"||!["admin","mentor","lead"].includes(finalMe.account.role))throw new HubError("Invalid Hub account response",502);this.save(s=>s.account=finalMe.account,"account");return true;
+   const finalMe=await this.request("/api/me");if(!finalMe?.account||typeof finalMe.account.username!=="string"||!["admin","mentor","lead"].includes(finalMe.account.role))throw new HubError("Invalid Hub account response",502);this.save(s=>{s.account=finalMe.account;s.ownership=ownerInfo(finalMe.ownership);},"account");return true;
   }finally{this.running=false;this.notify("sync");}
  }
 }

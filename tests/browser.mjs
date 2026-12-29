@@ -26,7 +26,7 @@ async function fit(p,width){assert.ok(await p.evaluate(()=>document.documentElem
 async function snap(p,name){if(process.env.SCREENSHOT_DIR)await p.screenshot({path:process.env.SCREENSHOT_DIR+"/"+name+".png",fullPage:true});}
 try{
  const desktop=await browser.newContext({viewport:{width:1440,height:900},acceptDownloads:true});const p=await login(desktop,"coach");
- await fit(p,1440);assert.deepEqual(await p.locator("#nav button").allTextContents(),["Board","Timeline","Flow","Settings"]);
+ await fit(p,1440);assert.deepEqual(await p.locator("#nav button").allTextContents(),["Board","My Work","Timeline","Flow","Settings"]);
  assert.equal(await p.locator(".beta2-board .column").count(),5);await p.getByText("Next up",{exact:true}).waitFor();
  await p.getByLabel("Project",{exact:true}).selectOption("demo-event");assert.equal(await p.locator(".beta2-board").getByRole("button",{name:/Finish bracket drawing/}).count(),0);
  await p.getByLabel("Project",{exact:true}).selectOption("");
@@ -38,7 +38,7 @@ try{
  // Student preview is top-bar read-only, Board and Timeline show same workspace.
  const phone=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2});const m=await login(phone,"coach");await fit(m,390);
  await m.getByLabel("Preview Student View").selectOption("ws-cad");await m.locator("#status").getByText(/Student view preview/).waitFor();
- assert.deepEqual(await m.locator("#nav button").allTextContents(),["Board","Timeline","Flow"]);
+ assert.deepEqual(await m.locator("#nav button").allTextContents(),["Board","My Work","Timeline","Flow"]);
  assert.equal(await m.locator(".beta2-board").getByRole("button",{name:/Make practice bracket/}).count(),0);
  await clickRecord(m,"Finish bracket drawing");const previewPanel=m.getByRole("region",{name:"Task dependencies"});await previewPanel.getByText("Sketch practice bracket",{exact:true}).waitFor();await previewPanel.getByText("Done · not blocking",{exact:true}).waitFor();await previewPanel.getByText("Make practice bracket",{exact:true}).waitFor();await previewPanel.getByText("Mechanical",{exact:true}).waitFor();await previewPanel.getByText(/Waiting on this task/).waitFor();await snap(m,"phone-dependency-preview");await previewPanel.getByRole("button",{name:/Make practice bracket/}).click();assert.equal(await m.locator("#modal").getByRole("button",{name:"Edit",exact:true}).count(),0);await m.getByRole("region",{name:"Task dependencies"}).getByRole("button",{name:/Finish bracket drawing/}).click();assert.equal(await m.locator("#modal").getByRole("checkbox").first().isDisabled(),true);
  assert.equal(await m.locator("#modal").getByRole("button",{name:"Complete task",exact:true}).count(),0);await m.getByRole("button",{name:"Close dialog"}).click();
@@ -47,7 +47,7 @@ try{
  await nav(p,"Timeline").click();await p.getByText("Season timeline",{exact:true}).waitFor();assert.ok(await p.getByText(/→ Finish bracket drawing/).count()>0);await snap(p,"desktop-timeline");
  // Actual student role and direct checklist -> Done, downstream unlocked.
  const tablet=await browser.newContext({viewport:{width:1280,height:800},hasTouch:true});const t=await login(tablet,"cad-demo");await fit(t,1280);
- assert.deepEqual(await t.locator("#nav button").allTextContents(),["Board","Timeline","Flow"]);assert.equal(await t.getByLabel("Workspace",{exact:true}).inputValue(),"ws-cad");assert.equal(await t.locator(".beta2-board").getByRole("button",{name:/^Make practice bracket/}).count(),0);
+ assert.deepEqual(await t.locator("#nav button").allTextContents(),["Board","My Work","Timeline","Flow"]);assert.equal(await t.getByLabel("Workspace",{exact:true}).inputValue(),"ws-cad");assert.equal(await t.locator(".beta2-board").getByRole("button",{name:/^Make practice bracket/}).count(),0);
  await clickRecord(t,"Finish bracket drawing");const links=t.getByRole("region",{name:"Task dependencies"});await links.getByText("Done · not blocking",{exact:true}).waitFor();await links.getByText("Make practice bracket",{exact:true}).waitFor();await snap(t,"tablet-holding-up");await links.getByRole("button",{name:/Make practice bracket/}).click();assert.equal(await t.locator("#modal").getByRole("button",{name:"Edit",exact:true}).count(),0);await t.getByRole("region",{name:"Task dependencies"}).getByRole("button",{name:/Finish bracket drawing/}).click();await t.locator("#modal").getByRole("checkbox",{name:"Check revision"}).check();await settled(t);
  await t.locator("#modal").getByRole("button",{name:"Complete task",exact:true}).click();await settled(t);
  assert.equal(store.get("b3-drawing").status,"approved");await t.getByRole("region",{name:"Task dependencies"}).getByText("Next tasks · 1",{exact:true}).waitFor();await t.getByRole("region",{name:"Task dependencies"}).getByText("Prerequisites done · Ready",{exact:true}).waitFor();await snap(t,"tablet-next-tasks");await t.getByRole("button",{name:"Close dialog"}).click();

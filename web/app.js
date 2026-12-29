@@ -8,7 +8,7 @@ let engine=null,request=null,account=null,view="task",filters={season:"",workspa
 let timelineFrom="",timelineTo="",timelineJump="",flowFocus="",flowZoom=1,checkTimer=null,graphCache=new Map();
 let syncCondition="normal";
 let taskSearch="",flowFull=false,flowJump="",boardJump="",flowHighlight="",searchTimer=null;
-const labelMap={task:"Board",timeline:"Timeline",flow:"Flow",admin:"Settings"};
+const labelMap={task:"Board",mywork:"My Work",timeline:"Timeline",flow:"Flow",admin:"Settings"};
 const kindLabel={season:"Season",workspace:"Workspace / subteam",project:"Project",task:"Task",requirement:"Requirement",decision:"Concept decision",handoff:"Handoff",test:"Inspection / test evidence",gate:"Engineering gate",meeting:"Meeting"};
 const make=(tag,attrs={},...children)=>{let node=document.createElement(tag);for(const [k,v]of Object.entries(attrs)){if(v===null||v===undefined)continue;if(k==="class")node.className=v;else if(k==="style")node.style.cssText=v;else if(k==="text")node.textContent=v;else if(k.startsWith("on"))node.addEventListener(k.slice(2),v);else if(k==="disabled"||k==="hidden"||k==="checked"||k==="selected"){node[k]=!!v;}else node.setAttribute(k,String(v));}for(const c of children.flat()){if(c===null||c===undefined)continue;node.append(c instanceof Node?c:document.createTextNode(String(c)));}return node;};
 const btn=(text,fn,cls="",disabled=false)=>make("button",{type:"button",class:cls,disabled,onclick:fn},text);
@@ -67,7 +67,7 @@ function connect(hub,username,initial={}){
  current=new SyncEngine({storage:localStorage,key,initial:{hub,username,...initial},request:api,notify:(source)=>{
   if(engine!==current)return;const next=current.state.account,changed=account&&next&&!sameScope(account,next);
   account=next;
-  if(changed){closeModal();if(next.role!=="admin"){previewWorkspace="";if(view==="admin"&&next.role==="lead")view="task";}}
+  if(changed){if(uiState)uiState={...uiState,ownership:current.state.ownership};closeModal();if(next.role!=="admin"){previewWorkspace="";if(view==="admin"&&next.role==="lead")view="task";}}
   // Pull pages/ACKs remain durable but do not publish a partial view. Local edits
   // stay visibly pending; changed account authority is applied to the old snapshot now.
   if(!busy&&["local","checklist"].includes(source))uiState={...(uiState||current.state),queue:current.state.queue,conflicts:current.state.conflicts};
@@ -92,7 +92,7 @@ async function syncNow(){
    uiState=current.state;hubConfirmed=navigator.onLine!==false;syncCondition=hubConfirmed?"normal":"offline";lastSync=new Date().toLocaleTimeString();statusMessage=hubConfirmed?"Hub confirmed · "+lastSync:"Offline / Hub unavailable · edits retained";say("");
   }
  }catch(e){
-  if(engine!==current)return;hubConfirmed=false;uiState=combinePending(uiState||current.state,current.state);
+  if(engine!==current)return;hubConfirmed=false;uiState={...combinePending(uiState||current.state,current.state),ownership:current.state.ownership};
   if(e.status===401||e.status===403){syncCondition="error";authInvalid=true;closeModal();statusMessage="Access needs verification · sign in again";}
   else if(e instanceof HubError&&e.status===0){syncCondition="offline";statusMessage="Offline / Hub unavailable · edits retained";}
   else{syncCondition="error";statusMessage="Sync error · edits retained";}
@@ -191,7 +191,7 @@ function render(){
  // Preserve explicit filters even if a delta, role edit or workspace removal
  // leaves no matching options. Choosing "All" is always an explicit user action.
  const seasons=active("season");if(seasons.length===1&&!filters.season)filters.season=seasons[0].id;
- const key=JSON.stringify([s.records,s.queue,s.conflicts,s.epoch,account.role,accountWorkspaceIds(account),account.viewName,view,filters,taskSearch,flowFull,flowHighlight,boardSort,timelineOffset,timelineMode,timelineFrom,timelineTo,flowFocus,localDay(),previewWorkspace,customViews,previewAccounts,hubConfirmed,authInvalid]);
+ const key=JSON.stringify([s.records,s.queue,s.conflicts,s.epoch,s.ownership,account.role,accountWorkspaceIds(account),account.viewName,view,filters,taskSearch,flowFull,flowHighlight,boardSort,timelineOffset,timelineMode,timelineFrom,timelineTo,flowFocus,localDay(),previewWorkspace,customViews,previewAccounts,hubConfirmed,authInvalid]);
  if(key===renderKey)return;renderKey=key;graphCache.clear();document.body.classList.toggle("flow-full-open",view==="flow"&&flowFull&&!authInvalid);
  const oldScroll={x:window.scrollX,y:window.scrollY,board:$("content").querySelector(".board")?.scrollLeft||0,timeline:$("content").querySelector(".timeline-scroll")?.scrollLeft||0,flowX:$("content").querySelector(".flow-scroll")?.scrollLeft||0,flowY:$("content").querySelector(".flow-scroll")?.scrollTop||0};
  const focused=document.activeElement,caret=focused?.id==="task-search"?[focused.selectionStart,focused.selectionEnd]:null,focusedId=focused?.getAttribute("data-record-id"),focusedLabel=focused?.getAttribute("aria-label");
@@ -205,7 +205,7 @@ function render(){
   const jump=flowJump||boardJump;if(jump){const selector=flowJump?"[data-flow-id]":"[data-record-id]",key=flowJump?"flowId":"recordId",target=[...$("content").querySelectorAll(selector)].find(el=>el.dataset[key]===jump);if(target){target.classList.add("located-task");target.scrollIntoView({block:"center",inline:"center"});if(boardJump)target.focus({preventScroll:true});}flowJump="";boardJump="";}
  }
  if(authInvalid){$("nav").replaceChildren();$("filters").replaceChildren();$("preview-bar").replaceChildren();$("content").replaceChildren(text("Access could not be verified. Sign in again to restore your assigned view. Saved edits remain on this device."));return;}
- const openDep=$("modal")?.querySelector(".dependency-panel"),openRecord=modalContext&&byId(records(),modalContext);if(openDep&&openRecord)openDep.replaceWith(dependencyPanel(openRecord));
+ const openDep=$("modal")?.querySelector(".dependency-panel"),openRecord=modalContext&&byId(records(),modalContext);if(openDep&&openRecord)openDep.replaceWith(dependencyPanel(openRecord));const openOwner=$("modal")?.querySelector(".owner-panel");if(openOwner&&openRecord)openOwner.replaceWith(ownershipPanel(openRecord));
  try{
  const nav=$("nav");nav.replaceChildren();
  for(const [v,name]of Object.entries(labelMap)){if(v==="admin"&&(account.role==="lead"||preview))continue;nav.append(btn(name,()=>{view=v;if(v!=="flow")flowFull=false;render();},view===v?"active":""));}
@@ -234,6 +234,7 @@ function render(){
  if(s.queue.length&&!preview)content.append(box("Queued on this device",text("Edits are saved locally, not yet accepted by the Hub. Approval remains pending until the Hub confirms."),...s.queue.map(q=>make("div",{class:"row"},chip(q.action,"pending"),make("span",{},q.fields?.title||title(q.recordId)),btn("Details",()=>queueDetail(q))))));
  if(view==="dashboard"){content.append(dashboard());return;}
  if(view==="admin"&&!preview&&account.role!=="lead"){content.append(adminPage());return;}
+ if(view==="mywork"){content.append(myWork());return;}
  if(view==="timeline"){content.append(timeline());return;}
  if(view==="flow"){content.append(flow());return;}
  const kind="task";
@@ -262,12 +263,63 @@ const workspacePalette=["#79c6ff","#f2b36c","#89e0a3","#e4a7ff","#6ee4dc","#f7e4
 function workspaceColor(id){const ids=records().filter(r=>r.kind==="workspace").map(r=>r.id).sort();const index=ids.indexOf(id);return index<0?"#a8b4cb":workspacePalette[index%workspacePalette.length];}
 function workspaceAttrs(r){return {"data-workspace-id":r.workspaceId||"",style:"--workspace-color:"+workspaceColor(r.workspaceId)};}
 function workspaceLabel(r){return make("span",{class:"workspace-label"},make("span",{class:"workspace-dot","aria-hidden":"true"}),title(r.workspaceId));}
+function ownershipInfo(){return uiState?.ownership?.version===1?uiState.ownership:null;}
+function ownershipState(r){
+ const o=r.owner;if(!o)return "unassigned";if(o.type==="review"||o.workspaceId!==r.workspaceId||ownershipInfo()?.invalidOwnerIds.includes(r.id))return "review";
+ if(!ownershipInfo())return "unknown";
+ return o.type==="workspace"?"workspace":o.type==="account"?"account":"review";
+}
+function ownerLabel(r){
+ const state=ownershipState(r);if(state==="unassigned")return "Unassigned";
+ if(state==="review")return "Unassigned · review ownership";
+ if(!scopedRecord(r))return "Assigned · other workspace";
+ if(state==="unknown")return "Assignment unverified";
+ return (state==="workspace"?"Workspace team":r.owner.username)+(hubConfirmed?"":" · cached");
+}
+function ownerBadge(r){const state=ownershipState(r),q=pending(r);return chip(q?.action==="assign"?"Assignment pending":ownerLabel(r),"owner-chip "+(state==="unassigned"||state==="review"?"owner-unassigned":""));}
+function metricStatus(r){
+ const graph=graphFor(r),status=boardStatus(r,records());
+ if(graph.current==="pending"||graph.current==="unverified"||graph.waiting.length&&["Ready","In progress","Done"].includes(status))return "Waiting";
+ return status==="Done"&&!hubConfirmed?"Waiting":status;
+}
+function progressSummary(items,name){
+ const counts={"Waiting":0,"Ready":0,"In progress":0,"Review":0,"Done":0};
+ let due=0,unassigned=0,verify=0;for(const r of items){const state=metricStatus(r);counts[state]=(counts[state]||0)+1;if(dueWarning(r).label)due++;if(["unassigned","review"].includes(ownershipState(r)))unassigned++;if(hasPendingDependency(r)||!hubConfirmed&&validApproval(r,records()))verify++;}
+ return make("div",{class:"progress-summary"},make("strong",{},name),make("p",{class:"small"},counts.Done+" / "+items.length+" confirmed done · "+counts.Ready+" ready · "+counts["In progress"]+" in progress · "+counts.Waiting+" waiting · "+counts.Review+" review"),make("progress",{max:Math.max(1,items.length),value:counts.Done,"aria-label":name+" confirmed progress"}),make("p",{class:"small"},due+" due soon / overdue · "+unassigned+" unassigned"+(verify?" · "+verify+" verify after sync":"")));
+}
+function myWork(){
+ const items=visible("task").filter(r=>!r.isIdea&&r.rev>0&&matchesSearch(r)),info=ownershipInfo(),person=previewWorkspace?previewAccount(previewWorkspace):account,workspaceMember=previewWorkspace?true:account.role==="lead";
+ const wrap=make("section",{class:"my-work"},make("h2",{},"My Work"));
+ if(!info)wrap.append(make("p",{class:"warning"},"Task ownership requires the Beta 11 Hub. Upgrade the Hub and sync to enable assignments."));
+ else{
+  wrap.append(make("p",{class:"small"},previewWorkspace&&!person?"Workspace preview · team assignments and unassigned tasks; no individual account selected.":("Signed-in work: "+person?.username)+(previewWorkspace?" · read-only preview":"")));
+  const mine=items.filter(r=>metricStatus(r)!=="Done"&&(ownershipState(r)==="account"&&person&&r.owner.username===person.username||ownershipState(r)==="workspace"&&workspaceMember));
+  const due=mine.filter(r=>dueWarning(r).label),unassigned=items.filter(r=>["unassigned","review"].includes(ownershipState(r))&&metricStatus(r)!=="Done");
+  const row=(name,list,open=false)=>{const node=make("details",{class:"panel my-work-group"},make("summary",{},name+" · "+list.length),...list.map(recordCard));node.open=open;return node;};
+  wrap.append(row("Ready and in progress",mine.filter(r=>["Ready","In progress"].includes(metricStatus(r))),true),row("Waiting / review",mine.filter(r=>["Waiting","Review"].includes(metricStatus(r)))),row("Due soon / overdue",due),row("Unassigned / review ownership",unassigned));
+ }
+ wrap.append(make("h3",{},"Progress in current view"),progressSummary(items,"All committed tasks"));
+ for(const [label,key]of [["By workspace","workspaceId"],["By project","projectId"]]){const groups=new Map();for(const r of items){const k=r[key]||"";if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r);}wrap.append(make("details",{class:"panel progress-groups"},make("summary",{},label),...[...groups].sort((a,b)=>title(a[0]).localeCompare(title(b[0]))).map(([id,values])=>progressSummary(values,id?title(id):"No project"))));}
+ if(!hubConfirmed)wrap.append(make("p",{class:"warning"},"Offline or unverified: confirmed progress may change after sync. No cached approval counted as newly confirmed done."));
+ return wrap;
+}
+function ownershipPanel(r){
+ const wrap=make("section",{class:"owner-panel"},make("h3",{},"Task ownership"),ownerBadge(r));
+ if(!ownershipInfo()){wrap.append(text("Upgrade the Hub to Beta 11 and sync before assigning tasks."));return wrap;}
+ if(previewWorkspace||!scopedRecord(r)||!canEdit(account,r)||pending(r)||conflicts(r).length||r.isIdea||["approved","submitted","archived"].includes(r.status))return wrap;
+ const eligible=ownershipInfo().eligibleByWorkspace[r.workspaceId]||[],current=ownershipState(r),value=current==="account"?"account:"+r.owner.username:current==="workspace"?"workspace":"";
+ const choices=[["","Unassigned"],["workspace","Workspace team (student role)"],...eligible.map(alias=>["account:"+alias,alias])];
+ if(value&&!choices.some(x=>x[0]===value))choices.push([value,"Current assignment · not editable by this account"]);
+ const select=choose(choices,value,{"aria-label":"Assign task owner"});
+ wrap.append(make("div",{class:"row"},field("Assign task owner",select),btn("Save assignment",async()=>{try{const v=select.value,owner=!v?null:v==="workspace"?{type:"workspace",workspaceId:r.workspaceId}:{type:"account",workspaceId:r.workspaceId,username:v.slice(8)};engine.enqueue("assign",r.id,{owner},"",{baseRev:r.rev});detail(r.id);await syncNow();if(modalContext===r.id)detail(r.id);}catch(e){say(e.message);}},"primary")),make("p",{class:"small"},"Optional. Assignment does not change workspace permissions or approve work."));
+ return wrap;
+}
 function recordCard(r){
  const q=pending(r),state=displayStatus(r),task=r.kind==="task";
  const graph=task?graphFor(r):null;
  const progress=r.checklist?.length?String(r.checklist.filter(c=>c.done).length)+"/"+r.checklist.length+" checklist":"No checklist";
  const wait=task&&boardStatus(r,records())==="Waiting"?startReasons(r,records()):[];if(task&&r.status==="approved"&&!validApproval(r,records()))wait.push("Prior completion stale; inspect and restart.");
- return make("button",{type:"button",class:"record workspace-accent "+dueWarning(r).kind,...workspaceAttrs(r),"data-record-id":r.id,"data-status":state,"data-pending":!!q,onclick:()=>{if(q&&r.rev===0){if(!previewWorkspace)queueDetail(q);return;}detail(r.id);}},make("strong",{},r.title),make("div",{},r.kind==="requirement"?chip(r.priority):null,task?(q?chip("Queued","pending"):state==="cached-approved"?chip("Last confirmed done"):null):chip(state),r.due?chip(dueWarning(r).label||"Due "+r.due,dueWarning(r).kind):null,graph&&hubConfirmed&&graph.current==="incomplete"&&graph.holding.length?chip("Blocking "+graph.holding.length,"dep-badge"):null),make("p",{class:"small"},task?workspaceLabel(r):metadata(r),task&&r.projectId?" · "+title(r.projectId):null),task?make("div",{class:"progress-label"},progress):null,...wait.slice(0,3).map(x=>make("p",{class:"small waiting-reason"},x)),!task&&r.blocker?make("p",{class:"small"},"Blocked: "+r.blocker):null);
+ return make("button",{type:"button",class:"record workspace-accent "+dueWarning(r).kind,...workspaceAttrs(r),"data-record-id":r.id,"data-status":state,"data-pending":!!q,onclick:()=>{if(q&&r.rev===0){if(!previewWorkspace)queueDetail(q);return;}detail(r.id);}},make("strong",{},r.title),make("div",{},r.kind==="requirement"?chip(r.priority):null,task?(q?chip("Queued","pending"):state==="cached-approved"?chip("Last confirmed done"):null):chip(state),r.due?chip(dueWarning(r).label||"Due "+r.due,dueWarning(r).kind):null,graph&&hubConfirmed&&graph.current==="incomplete"&&graph.holding.length?chip("Blocking "+graph.holding.length,"dep-badge"):null),make("p",{class:"small"},task?workspaceLabel(r):metadata(r),task&&r.projectId?" · "+title(r.projectId):null),task?make("div",{class:"progress-label"},progress):null,task?ownerBadge(r):null,...wait.slice(0,3).map(x=>make("p",{class:"small waiting-reason"},x)),!task&&r.blocker?make("p",{class:"small"},"Blocked: "+r.blocker):null);
 }
 function shiftDate(day,days){const d=new Date(day+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);}
 function localDay(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");}
@@ -384,6 +436,7 @@ function detail(id){
 
  const checks=engine.state.queue.filter(o=>o.recordId===r.id&&o.action==="checklist");
  const projected=r.checklist.map((c,i)=>({...c,done:checks.filter(o=>o.fields.checklistIndex===i).at(-1)?.fields.checked??c.done}));
+ if(r.kind==="task")body.append(ownershipPanel(r));
  if(r.checklist.length){
   const heading=make("h3",{},"Checklist · "+projected.filter(c=>c.done).length+"/"+r.checklist.length),note=make("p",{class:"small"},checks.length?"Saved locally · awaiting Hub":"");
   body.append(heading,note,...projected.map((c,i)=>make("label",{class:"task-check"},make("input",{type:"checkbox",checked:c.done,disabled:!!previewWorkspace||!!(q&&q.action!=="checklist")||!!cf.length||!canEdit(account,r)||["approved","submitted"].includes(r.status),onchange:e=>{try{

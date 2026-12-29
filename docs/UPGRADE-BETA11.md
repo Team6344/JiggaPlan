@@ -1,0 +1,3 @@
+# Lab Beta 11 upgrade
+
+Sync and resolve pending operations, export a backup, stop the old container and back up the existing /data directory. **Upgrade Hub first**: change only the image tag to ghcr.io/team6344/jiggaplan:0.0.1-beta.11. Keep ports, credentials and volume mapping unchanged. No reset/import required; existing tasks stay unassigned. Upgrade clients after the Hub; a Beta 11 client cannot assign work on older Hubs and holds queued assignment operations safely. Older clients do not display assignment ownership. Avoid mixing clients during ownership testing. If rolling back, stop the container and restore the pre-upgrade backup with the previous image. Portable restore never binds a personal owner merely by matching an alias; reselect personal assignments.

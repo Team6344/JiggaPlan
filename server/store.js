@@ -18,6 +18,11 @@ function listIds(v){if(!Array.isArray(v)||v.length>100)fail("Invalid linked reco
 function passwordHash(password,salt=randomBytes(16).toString("hex")){if(typeof password!=="string"||password.length<12||password.length>128)fail("Use a password of 12–128 characters");return salt+":"+scryptSync(password,salt,32).toString("hex");}
 function verifyPassword(password,stored){try{if(typeof password!=="string"||password.length>128)return false;const [salt,hash]=stored.split(":");return timingSafeEqual(scryptSync(password,salt,32),Buffer.from(hash,"hex"));}catch{return false;}}
 const defaults={title:"",seasonId:"",workspaceId:"",projectId:"",details:"",due:"",priority:"Should",acceptance:"",checklist:[],links:[],traceIds:[],blocker:"",revisionLabel:"",phase:"before",recipientId:"",evidence:"",requiresReview:false,isIdea:false,startDate:"",durationDays:1,milestone:false,resourceName:"",resourceReady:true};
+function normalizeOwner(value,workspaceId){
+ if(!value||typeof value!=="object"||Array.isArray(value)||!["account","workspace","review"].includes(value.type)||value.workspaceId!==workspaceId)fail("Invalid task ownership");
+ if(value.type==="account"){if(typeof value.username!=="string"||!userPattern.test(value.username))fail("Invalid owner alias");return{type:"account",workspaceId,username:value.username};}
+ return{type:value.type,workspaceId};
+}
 function normalizeFields(raw){
  if(!raw||typeof raw!=="object"||Array.isArray(raw))fail("Invalid record");
  const r={...defaults,...raw};
@@ -29,7 +34,7 @@ function normalizeFields(raw){
  if(!Number.isInteger(out.durationDays)||out.durationDays<1||out.durationDays>365)fail("Duration must be 1–365 days");
  if(!Array.isArray(r.checklist)||r.checklist.length>30)fail("Checklist limit is 30");
  out.checklist=r.checklist.map(c=>{if(!c||typeof c.done!=="boolean")fail("Invalid checklist item");const text=str(c.text,200);if(!text)fail("Empty checklist item");return{text,done:c.done};});
- return out;
+ if(r.owner!==undefined&&r.owner!==null){if(out.kind!=="task")fail("Ownership applies only to tasks");out.owner=normalizeOwner(r.owner,r.workspaceId);}return out;
 }
 function validateRef(record,records){
  const ref=(key,kind,required=false)=>{
@@ -164,6 +169,15 @@ export class Store{
   const s=this.db.prepare("SELECT username FROM sessions WHERE hash=? AND expires>?").get(hashToken(token),Date.now());
   const a=s&&this.account(s.username);if(!a?.active||a.role==="lead"&&!a.workspaceIds.length)fail("Sign in to the Hub or ask Admin to assign active workspaces",401);return a;}
  logout(token){if(token)this.db.prepare("DELETE FROM sessions WHERE hash=?").run(hashToken(token));}
+ ownerEligible(username,workspace){const a=this.account(username);return !!a?.active&&this.workspaceActive(workspace)&&(a.role==="admin"||a.role==="mentor"||a.role==="lead"&&a.workspaceIds.includes(workspace));}
+ ownership(actor){
+  const fresh=this.account(actor.username);if(!fresh?.active)fail("Sign in to the Hub",401);
+  const all=this.records(),workspaces=all.filter(r=>r.kind==="workspace"&&r.status!=="archived"&&(fresh.role!=="lead"||fresh.workspaceIds.includes(r.id)));
+  const allowed=new Set(workspaces.map(r=>r.id)),accounts=this.db.prepare("SELECT username FROM accounts WHERE active=1 ORDER BY username").all().map(r=>this.account(r.username));
+  const eligibleByWorkspace=Object.fromEntries(workspaces.map(w=>[w.id,accounts.filter(a=>a.role==="lead"?a.workspaceIds.includes(w.id):fresh.role!=="lead").map(a=>a.username)]));
+  const invalidOwnerIds=all.filter(r=>r.kind==="task"&&allowed.has(r.workspaceId)&&r.owner&&(r.owner.type==="review"||r.owner.workspaceId!==r.workspaceId||r.owner.type==="account"&&!this.ownerEligible(r.owner.username,r.workspaceId))).map(r=>r.id);
+  return{version:1,eligibleByWorkspace,invalidOwnerIds};
+ }
  listAccounts(actor){const current=this.account(actor.username);if(current?.role!=="admin"||!current.active)fail("Admin only",403);return this.db.prepare("SELECT username FROM accounts ORDER BY username").all().map(x=>this.account(x.username));}
  accountAssignment(data){
   const role=data.role;if(!["admin","mentor","lead"].includes(role))fail("Choose Student or Mentor role");
@@ -246,6 +260,7 @@ export class Store{
   if(!Number.isSafeInteger(op.baseRev)||op.baseRev<0)fail("Invalid base revision");
   if((current?.rev||0)!==op.baseRev)fail("Record changed since this edit; review current revision",409);
   let r;const action=op.action;
+  if((action==="create"||action==="edit")&&Object.hasOwn(op.fields||{},"owner"))fail("Use the dedicated revision-checked assignment action",403);
   if(action==="create"){
    if(current)fail("Record already exists",409);if(records.length>=MAX_RECORDS)fail("Dataset record limit reached");
    r={...normalizeFields({...op.fields,id:op.recordId}),status:"draft",rev:1,approvalBasis:{},updated:now()};
@@ -254,12 +269,29 @@ export class Store{
    if(!current)fail("Record missing",409);if(current.status==="archived")fail("Record archived",409);
    if(action==="edit"){
     if(!canEdit(actor,current))fail("Role cannot edit this record",403);
-    r={...normalizeFields({...current,...op.fields,id:current.id,kind:current.kind}),status:"draft",rev:current.rev+1,approvalBasis:{},updated:now()};
+    const raw={...current,...op.fields,id:current.id,kind:current.kind};if(current.owner&&raw.workspaceId!==current.workspaceId)raw.owner={type:"review",workspaceId:raw.workspaceId};
+    r={...normalizeFields(raw),status:"draft",rev:current.rev+1,approvalBasis:{},updated:now()};
     if(current.requiresReview===true&&r.requiresReview===false&&!canApprove(actor))fail("Mentor or Admin must remove formal review requirement",403);
     if(actor.role!=="admin"&&r.seasonId!==current.seasonId)fail("Only admin may move work between seasons",403);
     if(actor.role==="lead"&&!canEdit(actor,r))fail("Destination workspace outside assigned view",403);
     if(actor.role==="mentor"&&r.workspaceId!==current.workspaceId)fail("Only admin or scoped student may move work between workspaces",403);
     validateRef(r,records);
+   }else if(action==="assign"){
+    if(current.kind!=="task"||current.isIdea||!canEdit(actor,current))fail("Role cannot assign this task",403);
+    if(["approved","submitted"].includes(current.status))fail("Return reviewed work before changing assignment",409);
+    const owner=op.fields?.owner;
+    if(owner===undefined)fail("Choose a task owner");
+    r={...current,rev:current.rev+1,updated:now()};
+    if(owner===null)delete r.owner;
+    else{
+     const next=normalizeOwner(owner,current.workspaceId);
+     if(next.type==="review")fail("Review state is not an assignable owner");
+     if(next.type==="account"){
+      if(!this.ownerEligible(next.username,current.workspaceId))fail("Account is disabled or outside the task workspace",403);
+      const target=this.account(next.username);if(actor.role==="lead"&&target.role!=="lead")fail("Students may assign eligible students in their workspace only",403);
+     }
+     r.owner=next;
+    }
    }else if(action==="checklist"){
     if(!canEdit(actor,current)||!WORK.includes(current.kind))fail("Role cannot update checklist",403);
     const i=op.fields?.checklistIndex,checked=op.fields?.checked;
@@ -308,7 +340,7 @@ export class Store{
    }else fail("Unknown operation");
   }
   if(this.cursor()>=MAX_HISTORY)fail("History limit reached; export/archive in a separate dataset",409);
-  this.putRecord(r);this.event(r,actor.username,action,reason);return r;
+  this.putRecord(r);this.event(r,actor.username,action,action==="assign"?(r.owner?.type==="account"?"Assigned to "+r.owner.username:r.owner?.type==="workspace"?"Assigned to workspace team":"Unassigned"):reason);return r;
  }
  export(actor){
   if(actor.role!=="admin")fail("Admin only",403);
@@ -321,6 +353,7 @@ export class Store{
    const r=normalizeFields(raw);if(!STATES.includes(raw.status)||!Number.isSafeInteger(raw.rev)||raw.rev<1||raw.rev>1e8)fail("Invalid record state/revision");
    if(!raw.approvalBasis||typeof raw.approvalBasis!=="object"||Array.isArray(raw.approvalBasis))fail("Invalid approval history");
    const basis={};for(const [key,n]of Object.entries(raw.approvalBasis)){id(key);if(!Number.isSafeInteger(n)||n<1)fail("Invalid revision basis");basis[key]=n;}
+   if(r.owner?.type==="account")r.owner={type:"review",workspaceId:r.workspaceId}; // portable aliases are not identity proof
    return{...r,status:raw.status,rev:raw.rev,approvalBasis:basis,updated:str(raw.updated,50)};
   });
   if(new Set(records.map(x=>x.id)).size!==records.length)fail("Duplicate record ID");

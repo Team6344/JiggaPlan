@@ -28,7 +28,7 @@ export function makeServer(store,{hosts=[]}={}){
   if(!hostAllowed(req.headers.host,hosts))return json(res,400,{error:"Hub host not authorized; add trusted hostname to JIGGAPLAN_ALLOWED_HOSTS"});
   let url;try{url=new URL(req.url,"http://localhost");}catch{return json(res,400,{error:"Invalid path"});}
   const path=url.pathname,method=req.method;
-  if(path==="/health")return json(res,200,{status:"ok",version:"0.0.1-beta.10"});
+  if(path==="/health")return json(res,200,{status:"ok",version:"0.0.1-beta.11"});
   if(path.startsWith("/api/")){
    const supplied=req.headers.origin;
    const native=supplied===originNative||supplied===originNativeSecure;
@@ -48,7 +48,7 @@ export function makeServer(store,{hosts=[]}={}){
     }
     const actor=store.session(token);
     if(path==="/api/logout"&&method==="POST"){store.logout(token);return json(res,200,{ok:true});}
-    if(path==="/api/me"&&method==="GET")return json(res,200,{account:actor,epoch:store.epoch()});
+    if(path==="/api/me"&&method==="GET")return json(res,200,{account:actor,epoch:store.epoch(),ownership:store.ownership(actor)});
     if(path==="/api/pull"&&method==="GET")return json(res,200,store.pull(Number(url.searchParams.get("after")||0),url.searchParams.get("epoch")));
     if(path==="/api/op"&&method==="POST"){const result=store.operate(actor,await readJson(req));return json(res,200,result);}
     if(path==="/api/history"&&method==="GET")return json(res,200,{events:store.history(url.searchParams.get("id"))});
