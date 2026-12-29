@@ -1,0 +1,36 @@
+name: Verify public Beta 1 OCI image
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-beta1-container.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Anonymous pull and smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$(mktemp -d)"
+          image=ghcr.io/team6344/jiggaplan:0.0.1-beta.1
+          docker pull --platform linux/amd64 "$image"
+          docker image inspect --format '{{join .RepoDigests "\n"}}' "$image"
+          test "$(docker image inspect --format '{{.Architecture}}' "$image")" = amd64
+          test "$(docker image inspect --format '{{.Config.User}}' "$image")" = node
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = 075f107cd751a49f07c7aa2cfe770fd2bf46725c
+          export JIGGAPLAN_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$JIGGAPLAN_ADMIN_PASSWORD"
+          docker run --rm -d --name plan-verify --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:8787:8787 -v plan-verify:/data -e JIGGAPLAN_ADMIN_PASSWORD -e JIGGAPLAN_DEMO=1 "$image"
+          trap 'docker rm -f plan-verify >/dev/null 2>&1 || true' EXIT
+          for i in {1..30}; do
+            if curl -fsS http://127.0.0.1:8787/health | jq -e '.status=="ok" and .version=="0.0.1-beta.1"'; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8787/health | jq -e '.status=="ok" and .version=="0.0.1-beta.1"'
+          curl -fsS http://127.0.0.1:8787/ > "$RUNNER_TEMP/home"
+          grep -q JiggaPlan "$RUNNER_TEMP/home"
+          echo "PASS: anonymous AMD64 pull, exact release revision, non-root and Hub health"
