@@ -37,7 +37,7 @@ and [NOTICE.md](NOTICE.md).
 
 ## Unraid home test
 
-For Unraid, see the [Add Container instructions and XML template](docs/UNRAID.md). The prebuilt versioned image requires successful publication to GitHub Container Registry; check the linked build status before pulling.
+For Unraid, see the [Add Container instructions and XML template](docs/UNRAID.md). The prebuilt x86-64 image is available for anonymous pull: `ghcr.io/team6344/jiggaplan:0.0.1-beta.1`.
 
 ## Quick home Docker test
 
