@@ -35,6 +35,10 @@ No cloud account, telemetry, Google services, third-party JavaScript, AI or CDN.
 The app uses local system fonts and bundled team artwork. See [LICENSE](LICENSE)
 and [NOTICE.md](NOTICE.md).
 
+## Unraid home test
+
+For Unraid, see the [Add Container instructions and XML template](docs/UNRAID.md). The prebuilt versioned image requires successful publication to GitHub Container Registry; check the linked build status before pulling.
+
 ## Quick home Docker test
 
 Install Docker with Compose on an authorized home machine. Download/unpack
