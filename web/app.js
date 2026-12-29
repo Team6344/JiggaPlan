@@ -4,13 +4,13 @@ import { SyncEngine,apiFactory,hubUrl,stateKey } from "./sync.js";
 const $=id=>document.getElementById(id);
 const native=location.hostname==="appassets.androidplatform.net";
 const pointer="jiggaplan.active.v1";
-let engine=null,request=null,account=null,view="task",filters={season:"",workspace:"",project:""},statusMessage="Offline cache · connect to Hub",lastSync="",busy=false,modalContext="",hubConfirmed=false,boardSort="due",timelineOffset=0,timelineMode="days",previewWorkspace="",savedAdminFilters=null,customViews=[],previewAccounts=[];
+let engine=null,request=null,account=null,view="task",filters={season:"",workspace:"",project:""},statusMessage="Offline cache · connect to Hub",lastSync="",busy=false,modalContext="",hubConfirmed=false,boardSort="due",timelineOffset=0,timelineMode="days",previewWorkspace="",savedAdminFilters=null,customViews=[],previewAccounts=[],uiState=null,renderKey="",authInvalid=false;
 const labelMap={task:"Board",timeline:"Timeline",admin:"Settings"};
 const kindLabel={season:"Season",workspace:"Workspace / subteam",project:"Project",task:"Task",requirement:"Requirement",decision:"Concept decision",handoff:"Handoff",test:"Inspection / test evidence",gate:"Engineering gate",meeting:"Meeting"};
 const make=(tag,attrs={},...children)=>{let node=document.createElement(tag);for(const [k,v]of Object.entries(attrs)){if(v===null||v===undefined)continue;if(k==="class")node.className=v;else if(k==="text")node.textContent=v;else if(k.startsWith("on"))node.addEventListener(k.slice(2),v);else if(k==="disabled"||k==="hidden"||k==="checked"||k==="selected"){node[k]=!!v;}else node.setAttribute(k,String(v));}for(const c of children.flat()){if(c===null||c===undefined)continue;node.append(c instanceof Node?c:document.createTextNode(String(c)));}return node;};
 const btn=(text,fn,cls="",disabled=false)=>make("button",{type:"button",class:cls,disabled,onclick:fn},text);
 const box=(title,...children)=>make("section",{class:"panel"},make("h3",{},title),...children);
-const title=id=>byId(engine?.state.records||[],id)?.title||id||"None";
+const title=id=>byId(uiState?.records||[],id)?.title||id||"None";
 const say=message=>{$("banner").textContent=message||"";};
 const choose=(values,current,attrs={})=>{const s=make("select",attrs);for(const [value,text]of values)s.append(make("option",{value,selected:value===current},text));return s;};
 const field=(label,input)=>make("label",{},label,input);
@@ -52,20 +52,47 @@ function showLogin(pref={},message=""){
  if(message)form.append(make("p",{class:"warning"},message));
  $("login").append(form);
 }
+function sameScope(a,b){return a?.username===b?.username&&a?.role===b?.role&&JSON.stringify([...accountWorkspaceIds(a)].sort())===JSON.stringify([...accountWorkspaceIds(b)].sort());}
+function combinePending(snapshot,live){
+ const merge=(left,right,key)=>[...new Map([...left,...right].map(x=>[key(x),x])).values()];
+ return {...snapshot,queue:merge(snapshot.queue,live.queue,x=>x.opId),conflicts:merge(snapshot.conflicts,live.conflicts,x=>x.op.opId)};
+}
 function connect(hub,username,initial={}){
- previewWorkspace="";savedAdminFilters=null;customViews=[];previewAccounts=[];
+ previewWorkspace="";savedAdminFilters=null;customViews=[];previewAccounts=[];uiState=null;renderKey="";authInvalid=false;hubConfirmed=false;
  const key=stateKey(hub,username);
- let current;request=apiFactory(hub,()=>current?.state.token);
- current=new SyncEngine({storage:localStorage,key,initial:{hub,username,...initial},request,notify:()=>{if(engine===current){const next=current.state.account;if(account&&next&&(account.role!==next.role||JSON.stringify(accountWorkspaceIds(account))!==JSON.stringify(accountWorkspaceIds(next)))){closeModal();filters.workspace="";filters.project="";if(next.role!=="admin"){previewWorkspace="";view="task";}}account=next;render();}}});
- engine=current;account=engine.state.account;localStorage.setItem(pointer,JSON.stringify({hub,username,key}));
+ let current;const api=apiFactory(hub,()=>current?.state.token);request=api;
+ current=new SyncEngine({storage:localStorage,key,initial:{hub,username,...initial},request:api,notify:(source)=>{
+  if(engine!==current)return;const next=current.state.account,changed=account&&next&&!sameScope(account,next);
+  account=next;
+  if(changed){closeModal();if(next.role!=="admin"){previewWorkspace="";if(view==="admin"&&next.role==="lead")view="task";}}
+  // Pull pages/ACKs remain durable but do not publish a partial view. Local edits
+  // stay visibly pending; changed account authority is applied to the old snapshot now.
+  if(!busy&&source==="local")uiState={...(uiState||current.state),queue:current.state.queue,conflicts:current.state.conflicts};
+  else if(busy&&source==="local")uiState=combinePending(uiState||current.state,current.state);
+  if(changed||source==="local"||!busy)render();else renderStatus();
+ }});
+ engine=current;account=current.state.account;uiState=current.state;localStorage.setItem(pointer,JSON.stringify({hub,username,key}));
  $("login").hidden=true;$("shell").hidden=false;view="task";filters={season:"",workspace:account?.role==="lead"&&accountWorkspaceIds(account).length===1?accountWorkspaceIds(account)[0]:"",project:""};statusMessage="Cached workspace · sync to verify";render();
 }
 async function syncNow(){
- if(!engine||busy)return;
- busy=true;hubConfirmed=false;statusMessage="Connecting · pending operations stay local";render();
- try{const ok=await engine.sync();if(ok){if(account?.role==="admin"){try{const [v,a]=await Promise.all([request("/api/views"),request("/api/accounts")]);customViews=v.views;previewAccounts=a.accounts;}catch{customViews=[];previewAccounts=[];}}hubConfirmed=true;lastSync=new Date().toLocaleTimeString();statusMessage="Hub confirmed · "+lastSync;say("");}}
- catch(e){statusMessage=e.status===401?"Local session expired · use Sign in again":"Offline / Hub unavailable · edits retained";say(e.message);}
- finally{busy=false;render();}
+ if(!engine||busy||authInvalid)return;
+ const current=engine,api=request;busy=true;statusMessage=hubConfirmed?"Syncing · showing last confirmed data":"Connecting · pending operations stay local";renderStatus();
+ try{
+  const ok=await current.sync();if(engine!==current)return;
+  if(ok){
+   if(account?.role==="admin"){
+    try{const [v,a]=await Promise.all([api("/api/views"),api("/api/accounts")]);if(engine!==current)return;customViews=v.views;previewAccounts=a.accounts;}
+    catch(e){if(e.status===401||e.status===403)throw e;/* Keep last verified preview metadata, never replace scope with global. */throw e;}
+   }
+   // One atomic presentation commit after all pages/ACKs; no-op renders are skipped.
+   uiState=current.state;hubConfirmed=true;lastSync=new Date().toLocaleTimeString();statusMessage="Hub confirmed · "+lastSync;say("");
+  }
+ }catch(e){
+  if(engine!==current)return;hubConfirmed=false;uiState=combinePending(uiState||current.state,current.state);
+  if(e.status===401||e.status===403){authInvalid=true;closeModal();statusMessage="Access needs verification · sign in again";}
+  else statusMessage="Offline / Hub unavailable · edits retained";
+  say(e.message);
+ }finally{if(engine===current){busy=false;render();}}
 }
 $("sync-now").addEventListener("click",syncNow);
 $("lock").addEventListener("click",async()=>{
@@ -73,19 +100,19 @@ $("lock").addEventListener("click",async()=>{
  const s=engine.state;const message=s.queue.length?"Queued edits remain saved for this account. Sign in with the same account to recover them.": "Sign in again to continue.";
  try{if(s.token)await request("/api/logout","POST");}catch{}
  try{engine.save(x=>{x.token="";});}catch{say("Could not safely save session state.");return;}
- engine=null;account=null;request=null;closeModal();showLogin({hub:s.hub,username:s.username},message);
+ engine=null;account=null;request=null;uiState=null;renderKey="";busy=false;authInvalid=false;closeModal();showLogin({hub:s.hub,username:s.username},message);
 });
-function records(){return engine?.state.records||[];}
+function records(){return uiState?.records||[];}
 function active(kind){return records().filter(r=>r.kind===kind&&r.status!=="archived");}
 function viewOf(key){return key?.startsWith("view:")?customViews.find(v=>v.id===key.slice(5)):null;}
 function previewAccount(key){return key?.startsWith("account:")?previewAccounts.find(a=>a.username===key.slice(8)&&a.role==="lead"&&a.active):null;}
-function scopeIds(){if(account?.role==="lead")return accountWorkspaceIds(account);if(previewWorkspace)return previewWorkspace.startsWith("view:")?(viewOf(previewWorkspace)?.workspaceIds||[]):previewWorkspace.startsWith("account:")?accountWorkspaceIds(previewAccount(previewWorkspace)):[previewWorkspace];return null;}
+function scopeIds(){if(authInvalid||!account||!["lead","mentor","admin"].includes(account.role))return [];if(account?.role==="lead")return accountWorkspaceIds(account);if(previewWorkspace)return previewWorkspace.startsWith("view:")?(viewOf(previewWorkspace)?.workspaceIds||[]):previewWorkspace.startsWith("account:")?accountWorkspaceIds(previewAccount(previewWorkspace)):[previewWorkspace];return null;}
 function scopeTitle(){if(previewWorkspace)return viewOf(previewWorkspace)?.name||previewAccount(previewWorkspace)?.username||title(previewWorkspace);return account?.viewName||title(account?.workspaceId);}
 function roleName(a){return a.role==="admin"?"Mentor · Admin":a.role==="mentor"?"Mentor":"Student";}
 function scopedRecord(r){const scope=scopeIds();return scope===null||scope.includes(r.workspaceId)||scope.includes(r.id);}
 function filtered(r){return scopedRecord(r)&&r.status!=="archived"&&(!filters.season||r.seasonId===filters.season||r.id===filters.season)&&(!filters.workspace||r.workspaceId===filters.workspace||r.recipientId===filters.workspace||r.id===filters.workspace)&&(!filters.project||r.projectId===filters.project||r.id===filters.project);}
-function pending(r){return engine.state.queue.find(x=>x.recordId===r.id);}
-function conflicts(r){return engine.state.conflicts.filter(x=>x.op.recordId===r.id);}
+function pending(r){return uiState?.queue.find(x=>x.recordId===r.id);}
+function conflicts(r){return uiState?.conflicts.filter(x=>x.op.recordId===r.id)||[];}
 function hasPendingDependency(r,seen=new Set()){
  if(!r||seen.has(r.id))return false;seen.add(r.id);
  return !!pending(r)||conflicts(r).length>0||r.links?.some(id=>hasPendingDependency(byId(records(),id),seen));
@@ -137,17 +164,38 @@ function displayStatus(r){
 }
 function visible(kind){
  const list=records().filter(r=>r.kind===kind&&filtered(r));
- for(const op of engine.state.queue)if(op.action==="create"&&op.fields.kind===kind&&!byId(list,op.recordId)&&filtered({...op.fields,id:op.recordId,status:"draft"}))list.push({...op.fields,id:op.recordId,rev:0,status:"draft",approvalBasis:{}});
+ for(const op of (uiState?.queue||[]))if(op.action==="create"&&op.fields.kind===kind&&!byId(list,op.recordId)&&filtered({...op.fields,id:op.recordId,status:"draft"}))list.push({...op.fields,id:op.recordId,rev:0,status:"draft",approvalBasis:{}});
  return list.sort(boardSort==="title"?(a,b)=>a.title.localeCompare(b.title):boardSort==="workspace"?(a,b)=>title(a.workspaceId).localeCompare(title(b.workspaceId))||sortByDue(a,b):sortByDue);
 }
-function render(){
+function renderStatus(){
  if(!engine||!account)return;
- const openDep=$("modal")?.querySelector(".dependency-panel");const openRecord=modalContext&&byId(records(),modalContext);if(openDep&&openRecord)openDep.replaceWith(dependencyPanel(openRecord));
- const s=engine.state;
- const preview=account.role==="admin"&&!!previewWorkspace;
- $("status").replaceChildren(make("strong",{},account.username+" · "+(preview?"Student view preview · read only":roleName(account)+(account.role==="lead"?" · "+scopeTitle():""))),make("div",{class:"small"},statusMessage+" · "+s.queue.length+" queued · "+s.conflicts.length+" conflicts"));
- $("sync-now").disabled=busy||!s.token;$("sync-now").textContent=busy?"Syncing…":"Sync now";
- $("lock").textContent=s.token?"Sign out":"Sign in again";
+ const s=engine.state,preview=account.role==="admin"&&!!previewWorkspace;
+ const status=account.username+" · "+(preview?"Student view preview · read only":roleName(account)+(account.role==="lead"?" · "+scopeTitle():""));
+ const message=statusMessage+" · "+s.queue.length+" queued · "+s.conflicts.length+" conflicts";
+ if($("status").textContent!==status+message)$("status").replaceChildren(make("strong",{},status),make("div",{class:"small"},message));
+ $("sync-now").disabled=busy||!s.token||authInvalid;$("sync-now").textContent=busy?"Syncing…":"Sync now";
+ $("lock").textContent=s.token&&!authInvalid?"Sign out":"Sign in again";
+}
+function render(){
+ if(!engine||!account||!uiState)return;
+ renderStatus();
+ const s=uiState,preview=account.role==="admin"&&!!previewWorkspace;
+ // Preserve explicit filters even if a delta, role edit or workspace removal
+ // leaves no matching options. Choosing "All" is always an explicit user action.
+ const seasons=active("season");if(seasons.length===1&&!filters.season)filters.season=seasons[0].id;
+ const key=JSON.stringify([s.records,s.queue,s.conflicts,s.epoch,account.role,accountWorkspaceIds(account),account.viewName,view,filters,boardSort,timelineOffset,timelineMode,previewWorkspace,customViews,previewAccounts,hubConfirmed,authInvalid]);
+ if(key===renderKey)return;renderKey=key;
+ const oldScroll={x:window.scrollX,y:window.scrollY,board:$("content").querySelector(".board")?.scrollLeft||0,timeline:$("content").querySelector(".timeline-scroll")?.scrollLeft||0};
+ const focused=document.activeElement,focusedId=focused?.getAttribute("data-record-id"),focusedLabel=focused?.getAttribute("aria-label");
+ function restorePosition(){
+  const board=$("content").querySelector(".board"),timeline=$("content").querySelector(".timeline-scroll");
+  if(board)board.scrollLeft=oldScroll.board;if(timeline)timeline.scrollLeft=oldScroll.timeline;
+  if(focusedId||focusedLabel){const target=[...document.querySelectorAll("[data-record-id],[aria-label]")].find(x=>focusedId?x.getAttribute("data-record-id")===focusedId:x.getAttribute("aria-label")===focusedLabel);if(target&&!target.disabled)target.focus({preventScroll:true});}
+  window.scrollTo(oldScroll.x,oldScroll.y);
+ }
+ if(authInvalid){$("nav").replaceChildren();$("filters").replaceChildren();$("preview-bar").replaceChildren();$("content").replaceChildren(text("Access could not be verified. Sign in again to restore your assigned view. Saved edits remain on this device."));return;}
+ const openDep=$("modal")?.querySelector(".dependency-panel"),openRecord=modalContext&&byId(records(),modalContext);if(openDep&&openRecord)openDep.replaceWith(dependencyPanel(openRecord));
+ try{
  const nav=$("nav");nav.replaceChildren();
  for(const [v,name]of Object.entries(labelMap)){if(v==="admin"&&(account.role==="lead"||preview))continue;nav.append(btn(name,()=>{view=v;render();},view===v?"active":""));}
  const fs=$("filters");fs.replaceChildren();
@@ -158,13 +206,12 @@ function render(){
  }
  if(preview)fs.append(make("p",{class:"warning"},"Read-only student preview · "+scopeTitle()));
 
- const seasons=active("season");if(filters.season&&!seasons.some(x=>x.id===filters.season))filters.season="";if(seasons.length===1&&!filters.season)filters.season=seasons[0].id;
  const scope=scopeIds(),ws=active("workspace").filter(r=>(!filters.season||r.seasonId===filters.season)&&(scope===null||scope.includes(r.id))),ps=active("project").filter(r=>(!filters.season||r.seasonId===filters.season)&&(scope===null||records().some(w=>WORK.includes(w.kind)&&w.status!=="archived"&&w.projectId===r.id&&scope.includes(w.workspaceId))));
- if(filters.workspace&&records().length&&!ws.some(x=>x.id===filters.workspace))filters.workspace=scope?.length===1&&ws.some(w=>w.id===scope[0])?scope[0]:"";
- if(filters.project&&!ps.some(x=>x.id===filters.project))filters.project="";
  for(const [name,key,items]of [["Season","season",seasons],["Workspace","workspace",ws],["Project","project",ps]]){
-  if(key==="season"&&seasons.length===1)continue;
-  const select=choose([["",key==="workspace"&&scope!==null?"All assigned workspaces":"All "+name.toLowerCase()+"s"],...items.map(x=>[x.id,x.title])],filters[key],{"aria-label":name});
+  if(key==="season"&&seasons.length===1&&filters.season===seasons[0].id)continue;
+  const options=[["",key==="workspace"&&scope!==null?"All assigned workspaces":"All "+name.toLowerCase()+"s"],...items.map(x=>[x.id,x.title])];
+  if(filters[key]&&!items.some(x=>x.id===filters[key]))options.push([filters[key],title(filters[key])+" (unavailable in this view)"]);
+  const select=choose(options,filters[key],{"aria-label":name});
   select.addEventListener("change",()=>{filters[key]=select.value;if(key==="season"){filters.workspace=scope?.length===1?scope[0]:"";filters.project="";}timelineOffset=0;render();});fs.append(field(name,select));
  }
  fs.hidden=view==="admin";
@@ -193,13 +240,15 @@ function render(){
  }else if(kind==="meeting"){
   for(const phase of ["before","during","after"]){const items=list.filter(r=>r.phase===phase);content.append(box(phase+" meeting",...items.map(recordCard),items.length?null:text("No items"))); }
  }else{const panel=make("div",{class:"grid"});for(const r of list)panel.append(recordCard(r));content.append(panel,list.length?null:text("No matching records."));}
+ }finally{restorePosition();}
 }
+
 function recordCard(r){
  const q=pending(r),state=displayStatus(r),task=r.kind==="task";
  const graph=task?graphFor(r):null;
  const progress=r.checklist?.length?String(r.checklist.filter(c=>c.done).length)+"/"+r.checklist.length+" checklist":"No checklist";
  const wait=task&&boardStatus(r,records())==="Waiting"?startReasons(r,records()):[];if(task&&r.status==="approved"&&!validApproval(r,records()))wait.push("Prior completion stale; inspect and restart.");
- return make("button",{type:"button",class:"record","data-status":state,"data-pending":!!q,onclick:()=>{if(q&&r.rev===0){if(!previewWorkspace)queueDetail(q);return;}detail(r.id);}},make("strong",{},r.title),make("div",{},r.kind==="requirement"?chip(r.priority):null,task?(q?chip("Queued","pending"):state==="cached-approved"?chip("Last confirmed done"):null):chip(state),r.due?chip("Due "+r.due):null,graph&&hubConfirmed&&graph.current==="incomplete"&&graph.holding.length?chip("Blocking "+graph.holding.length,"dep-badge"):null),make("p",{class:"small"},task?[title(r.workspaceId),r.projectId?title(r.projectId):""].filter(Boolean).join(" · "):metadata(r)),task?make("div",{class:"progress-label"},progress):null,...wait.slice(0,3).map(x=>make("p",{class:"small waiting-reason"},x)),!task&&r.blocker?make("p",{class:"small"},"Blocked: "+r.blocker):null);
+ return make("button",{type:"button",class:"record","data-record-id":r.id,"data-status":state,"data-pending":!!q,onclick:()=>{if(q&&r.rev===0){if(!previewWorkspace)queueDetail(q);return;}detail(r.id);}},make("strong",{},r.title),make("div",{},r.kind==="requirement"?chip(r.priority):null,task?(q?chip("Queued","pending"):state==="cached-approved"?chip("Last confirmed done"):null):chip(state),r.due?chip("Due "+r.due):null,graph&&hubConfirmed&&graph.current==="incomplete"&&graph.holding.length?chip("Blocking "+graph.holding.length,"dep-badge"):null),make("p",{class:"small"},task?[title(r.workspaceId),r.projectId?title(r.projectId):""].filter(Boolean).join(" · "):metadata(r)),task?make("div",{class:"progress-label"},progress):null,...wait.slice(0,3).map(x=>make("p",{class:"small waiting-reason"},x)),!task&&r.blocker?make("p",{class:"small"},"Blocked: "+r.blocker):null);
 }
 function shiftDate(day,days){const d=new Date(day+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);}
 function timeline(){

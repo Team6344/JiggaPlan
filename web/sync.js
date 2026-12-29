@@ -33,7 +33,7 @@ export class SyncEngine{
   this.state={epoch:"",cursor:0,records:[],queue:[],conflicts:[],...old,...initial};
   this.save(()=>{});
  }
- save(f){const next=copy(this.state);f(next);this.storage.setItem(this.key,JSON.stringify(next));this.state=next;this.notify();}
+ save(f,source="local"){const next=copy(this.state);f(next);this.storage.setItem(this.key,JSON.stringify(next));this.state=next;this.notify(source);}
  upsert(state,record){
   if(!record)return;const old=state.records.findIndex(r=>r.id===record.id);if(old<0)state.records.push(record);else if(state.records[old].rev<=record.rev)state.records[old]=record;
  }
@@ -55,15 +55,15 @@ export class SyncEngine{
     if(data.epoch!==s.epoch&&s.epoch){for(const op of s.queue)s.conflicts.push({op,error:"Hub restored or replaced; review against current records",current:data.records.find(x=>x.id===op.recordId)||null});s.queue=[];}
     if(data.full)s.records=data.records;else for(const r of data.records)this.upsert(s,r);
     s.epoch=data.epoch;s.cursor=data.cursor;
-   });
+   },"remote");
    if(!data.more)return;
   }
   throw Error("Hub change list too large; retry sync");
  }
  async sync(){
-  if(this.running)return;this.running=true;this.notify();
+  if(this.running)return;this.running=true;this.notify("sync");
   try{
-   const me=await this.request("/api/me");this.save(s=>s.account=me.account);
+   const me=await this.request("/api/me");this.save(s=>s.account=me.account,"account");
    await this.pull();
    while(this.state.queue.length){
     const op=this.state.queue[0];
@@ -73,9 +73,11 @@ export class SyncEngine{
      if(result.ok)this.upsert(s,result.record);
      else {this.upsert(s,result.current);s.conflicts.push({op,error:result.error,current:result.current||null});}
      s.queue=s.queue.filter(x=>x.opId!==op.opId);
-    });
+    },"remote");
    }
-   await this.pull();return true;
-  }finally{this.running=false;this.notify();}
+   await this.pull();
+   // Scope can be revoked while a slow pull/ACK is in flight. Verify again before presentation commit.
+   const finalMe=await this.request("/api/me");this.save(s=>s.account=finalMe.account,"account");return true;
+  }finally{this.running=false;this.notify("sync");}
  }
 }

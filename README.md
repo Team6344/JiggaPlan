@@ -1,12 +1,14 @@
-# ⚡ JiggaPlan — Lab Beta 5 (web only)
+# ⚡ JiggaPlan — Lab Beta 6
 
 **Yale Jiggawattz · FIRST Robotics Competition Team 6344**
 
-A local-first planning experiment. Beta 5 keeps the simpler everyday workflow
+A local-first planning experiment. Beta 6 keeps the simpler everyday workflow
 to two views: **Board** and **Timeline**. It is a home test with fictional data,
 not a school or competition production system.
 
 ## Start here
+
+Beta 6 retains your last fully rendered scoped view while synchronization runs, keeps explicit filters even when an intermediate delta has no matches, and only redraws when displayed data or authority changes. A revoked scope is removed promptly; offline or queued work is not shown as freshly confirmed.
 
 - Open **Board** to see Waiting, Ready, In progress, Review and Done. The
   **Next up** card suggests actionable work in the current workspace/project.
@@ -25,9 +27,9 @@ not a school or competition production system.
 
 ## Existing Unraid installation
 
-**[Beta 5 upgrade guide](docs/UPGRADE-BETA5.md)**
+**[Beta 6 upgrade guide](docs/UPGRADE-BETA6.md)**
 
-The image is `ghcr.io/team6344/jiggaplan:0.0.1-beta.5` (after verified
+The image is `ghcr.io/team6344/jiggaplan:0.0.1-beta.6` (after verified
 publication). Sync clients, export and back up the old data before updating
 the existing container. Keep its `/data` mapping, credentials and ports.
 Startup never resets old records. Do not reset: the existing sample and all edits stay exactly as they were. Accounts retain
@@ -36,14 +38,12 @@ their workspace assignments whenever possible.
 For new installs, see [Unraid installation](docs/UNRAID.md). Set a unique
 12–128 character fictional-test password and keep HTTP on a private trusted LAN.
 
-## Web-only iteration
+## Sync display update
 
-**There is no Beta 5 APK.** The Beta 2 Android APK is unchanged. Use the tablet
-browser, phone browser, or desktop browser for Beta 5. Do not use the old APK
-to edit the new sample while testing; it has the older interface. Trusted HTTPS
+Beta 6 fixes the sync-time view flicker in the web interface and bundled Android UI. For Android use the separately built matching Beta 6 APK when available; update in place using the same signing identity. The web source preserves the previous Android shell metadata; the Android packaging variant sets the new manifest version. Trusted HTTPS
 is needed for browser offline shell caching on your LAN (see
 [network/offline guidance](docs/NETWORK-AND-OFFLINE.md)). The Android directory
-is retained only as historical Beta 2 source and is not a Beta 5 build target.
+is retained only as historical Beta 2 source and is not a Beta 6 Android build target without a packaging version update.
 
 The Hub uses local SQLite, durable revision-checked operations, local offline
 queues and explicit conflicts. The app has no telemetry, account service, CDN,

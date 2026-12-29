@@ -1,5 +1,7 @@
 # Unraid home lab installation (x86-64)
 
+**Beta 6:** [stable sync upgrade guide](UPGRADE-BETA6.md); no reset. Fresh-install [XML](../unraid/JiggaPlan-Lab-Beta6.xml).
+
 **Beta 5 web-only:** [upgrade and student views/audit guide](UPGRADE-BETA5.md); no reset. Fresh-install [XML](../unraid/JiggaPlan-Lab-Beta5.xml).
 
 **Beta 4 web-only:** [upgrade instructions](UPGRADE-BETA4.md); no reset required. Fresh-install [XML](../unraid/JiggaPlan-Lab-Beta4.xml).
