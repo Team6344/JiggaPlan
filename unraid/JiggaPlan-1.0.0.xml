@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>JiggaPlan</Name>
+  <Repository>ghcr.io/team6344/jiggaplan:1.0.0</Repository>
+  <Registry>https://github.com/Team6344/JiggaPlan/pkgs/container/jiggaplan</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/Team6344/JiggaPlan/issues</Support>
+  <Project>https://github.com/Team6344/JiggaPlan</Project>
+  <Overview>JiggaPlan 1.0.0 local season planning Hub. Set a unique 12–128 character Admin password before first start. Use approved non-sensitive planning content only; deploy trusted private HTTPS for team use. Never expose HTTP to the internet. Prepare the data directory for UID/GID 1000:1000 as described in the Unraid guide.</Overview>
+  <Category>Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8787]/</WebUI>
+  <Icon>https://raw.githubusercontent.com/Team6344/JiggaPlan/v1.0.0/web/assets/yale-jiggawattz.png</Icon>
+  <ExtraParams>--cap-drop=ALL --security-opt=no-new-privileges --read-only --tmpfs /tmp</ExtraParams>
+  <Config Name="Hub Port" Target="8787" Default="8787" Mode="tcp" Description="HTTP port; trusted home LAN only." Type="Port" Display="always" Required="true" Mask="false">8787</Config>
+  <Config Name="Persistent appdata" Target="/data" Default="/mnt/user/appdata/jiggaplan" Mode="rw" Description="Dedicated persistent folder. Precreate as UID/GID 1000:1000 with mode 700. Do not delete an existing database." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/jiggaplan</Config>
+  <Config Name="Admin password" Target="JIGGAPLAN_ADMIN_PASSWORD" Default="" Mode="" Description="Create a unique Admin password, 12 to 128 characters. First run creates admin account." Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="Fictional sample data" Target="JIGGAPLAN_DEMO" Default="0" Mode="" Description="Optional fictional practice data on first initialization; 0 starts empty." Type="Variable" Display="always" Required="true" Mask="false">0</Config>
+  <Config Name="Additional trusted hostnames" Target="JIGGAPLAN_ALLOWED_HOSTS" Default="" Mode="" Description="Optional comma-separated hostnames (not URLs or ports). Private IPv4 addresses work by default." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Hub time zone" Target="JIGGAPLAN_TIME_ZONE" Default="America/Detroit" Mode="" Description="IANA time zone for shared due-date alerts. Set to your team location." Type="Variable" Display="advanced" Required="false" Mask="false">America/Detroit</Config>
+</Container>

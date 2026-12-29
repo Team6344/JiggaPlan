@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/AndroidManifest.xml)
-[[ "$version" == "$(node -p 'require("./package.json").version')" && "$version" == *-beta.* ]] || { echo "Lab version mismatch"; exit 1; }
+package=$(sed -n 's/.*package="\([^"]*\)".*/\1/p' android/AndroidManifest.xml)
+[[ "$version" == "$(node -p 'require("./package.json").version')" && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$package" == "org.team6344.jiggaplan" ]] || { echo "Production version/package mismatch"; exit 1; }
 : "${ANDROID_JAR:?Set Android platform 36 android.jar}"
 : "${BUILD_TOOLS:?Set Android build tools 36.0.0}"
 : "${PLAN_KEYSTORE:?Set private PKCS12 signing key path}"
@@ -21,6 +22,6 @@ else : "${ECJ_JAR:?Install JDK or set ECJ_JAR}"; java -jar "$ECJ_JAR" -source 8 
 "$BUILD_TOOLS/d8" --min-api 28 --lib "$ANDROID_JAR" --output "$work/dex" "$work/classes.jar"
 (cd "$work/dex" && zip -q "$work/unsigned.apk" classes.dex)
 "$BUILD_TOOLS/zipalign" -f -p 4 "$work/unsigned.apk" "$work/aligned.apk"
-output="android/output/JiggaPlan-Lab-$version.apk"
+output="android/output/JiggaPlan-$version.apk"
 "$BUILD_TOOLS/apksigner" sign --v2-signing-enabled true --v3-signing-enabled true --ks "$PLAN_KEYSTORE" --ks-key-alias jiggaplan --ks-pass env:PLAN_KEYSTORE_PASS --key-pass env:PLAN_KEYSTORE_PASS --out "$output" "$work/aligned.apk"
 "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$output"

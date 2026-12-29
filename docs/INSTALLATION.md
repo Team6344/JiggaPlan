@@ -1,7 +1,8 @@
 # Installation and first connection
 
-**JiggaPlan Lab Beta 15 is a 1.0 release candidate.** Use fictional records on
-an authorized home LAN. Never expose the Hub directly to the Internet.
+**JiggaPlan 1.0.0.** Use only approved non-sensitive planning information on
+an authorized private LAN. Start with fictional practice records and use trusted
+HTTPS before school deployment. Never expose the Hub directly to the Internet.
 
 ## 1. Install a local Hub
 
@@ -15,11 +16,11 @@ Do not run two Hub containers against one appdata volume.
 Follow the [Add Container guide](UNRAID.md). It includes the image tag, port,
 persistent appdata path, UID/GID and first login. This is the recommended path
 for Team 6344's existing Unraid installation. For an update, use the
-[upgrade checklist](UPGRADE-BETA15.md) instead of creating another empty Hub.
+[upgrade checklist](UPGRADE-1.0.0.md) instead of creating another empty Hub.
 
 ### Docker Compose (source)
 
-From the exact candidate source checkout, copy `.env.example` to `.env` and
+From the exact stable source checkout (tag `v1.0.0`), copy `.env.example` to `.env` and
 set a unique 12–128-character initial Admin password. Store this file privately
 and never commit it. The included Compose file builds the Hub from that source.
 Defaults publish port 8787 to localhost only, retain data in the `plan-data`
@@ -45,20 +46,22 @@ and keeping a verified backup.
 browser. No extension or hosted service is required. Use trusted HTTPS for
 the browser's durable offline app shell. HTTP is fictional home testing only.
 
-**Android Lab:** Install the matching signed JiggaPlan Lab APK from a verified
+**Android:** Install the matching signed JiggaPlan 1.0.0 APK from a verified
 distribution. Enable installation permission for the particular installer only
 if needed. Verify checksums first. If using Android developer tools on your
 own authorized test device:
 
 ```sh
-adb install -r JiggaPlan-Lab-0.0.1-beta.15.apk
+adb install -r JiggaPlan-1.0.0.apk
 ```
 
-The exact artifact filename may depend on distribution. The current Lab package
-is `org.team6344.jiggaplan.lab`; the orange LAB launcher, name and in-app
-badge distinguish it from future production. Use the same signing identity for
-updates. Never uninstall to work around a signer mismatch while edits are
-queued. Coordinate with the operator to preserve pending work first.
+The stable package is `org.team6344.jiggaplan`, displayed as JiggaPlan with the
+clean production launcher. The separate Lab package (`org.team6344.jiggaplan.lab`)
+has the orange LAB band and name. On a device that already has Lab installed,
+stable installs alongside it rather than overwriting its cache. Verify the
+actual release filename/checksum and use the same stable signing identity for
+future in-place updates. Never uninstall to work around a signer mismatch or
+when edits are queued.
 
 Enter the Hub address (including port, for example
 `http://192.168.1.10:8787` on the operator's existing fictional LAN if that
@@ -79,8 +82,10 @@ Coach/Student logins. Use **Standard account template** or select the
 workspaces directly. See [Admin guide](ADMIN.md) for access setup and
 [Student guide](STUDENT.md) for the first training session.
 
-The current Lab and eventual production app must remain distinct. No production
-1.0.0 APK is claimed available yet. When a separately packaged production app is
-approved, it will have separate local device storage; sync/resolve pending Lab
-edits and retain backups before transitioning. Never assume that one package's
-offline queue migrates to another.
+If transitioning from Lab, [follow the upgrade guide](UPGRADE-1.0.0.md). The
+production package has separate local device storage; sign in to the existing
+Hub with the correct account, sync and confirm the same approved planning
+records. There is no automatic migration of the Lab app's offline queue or token.
+Sync and resolve pending Lab edits before transitioning, and retain backups.
+The stable release is not a school-security certification; obtain deployment
+approval and verify real devices before school use.

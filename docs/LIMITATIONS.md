@@ -1,7 +1,8 @@
-# Data model and deployment boundaries — Lab Beta 15
+# Data model and deployment boundaries — 1.0.0
 
-This remains a 1.0 release candidate for fictional home-Lab testing, not a
-school-approved production deployment. No actual student names, attendance,
+This is the stable 1.0.0 software release, not a school-approved production
+deployment or security certification. Start with fictional practice records; use
+only approved non-sensitive planning information after deployment review. No actual student names, attendance,
 qualification, disciplinary records, sponsor contacts, sensitive personal data
 or confidential engineering material. No paid/cloud runtime dependency,
 telemetry or AI.
@@ -55,7 +56,7 @@ telemetry or AI.
   scheduling or multi-Hub federation. Existing team calendar and school REQ
   processes remain authoritative.
 - Team branding is not a grant of trademark rights. Lab app identity, data
-  cache and release history are separate from eventual production.
+  cache and release history are separate from the stable production app.
 
 See [release readiness](RELEASE-READINESS.md), [security/recovery](LOCAL-SECURITY.md)
 and [attachment storage](ATTACHMENT-STORAGE.md).

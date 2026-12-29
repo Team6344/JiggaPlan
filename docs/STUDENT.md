@@ -1,6 +1,6 @@
 # Student quick start — one shared workgroup tablet
 
-Use the practice Hub and fictional accounts provided by your Coach. JiggaPlan
+**JiggaPlan 1.0.0.** Use the practice Hub and fictional accounts provided by your Coach. JiggaPlan
 is a planning board, not a test of who completes the most tasks.
 
 ## Your first five minutes

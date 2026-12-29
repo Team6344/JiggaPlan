@@ -91,7 +91,7 @@ upgrade step. Both intentionally replace the planning dataset and change its
 epoch, so stale queued work becomes conflict material. They are for explicit
 fictional test reset/restore only. A restored dataset is not a proof of the
 physical work; check approval status against actual evidence. No reset is
-needed for ordinary Lab upgrades.
+needed for ordinary upgrades, including the move from Lab to stable.
 
 Before any school deployment, review the [release checklist](RELEASE-READINESS.md)
 and [data limitations](LIMITATIONS.md) with school IT. Keep the Hub on an

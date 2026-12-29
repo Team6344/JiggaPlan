@@ -1,15 +1,18 @@
-# JiggaPlan 1.0 release-candidate acceptance
+# JiggaPlan 1.0 release verification and deployment checks
 
-Beta 15 is the candidate. This checklist is for the release owner and school
-operator, using synthetic records and files. No checked-off physical or school
-test is implied by repository screenshots or automated tests.
+The maintainer accepted Beta 15 and authorized promotion of JiggaPlan 1.0.0.
+That software release acceptance is not school IT or security approval. This
+checklist remains for deployment-specific verification using synthetic records
+and files. No checked-off physical or school test is implied by repository
+screenshots or automated tests.
 
 ## Release engineering
 
 - [ ] Confirm matching source commit, signed APK, artifact checksums and
-  non-root Hub image digest for this candidate; CI passes.
-- [ ] Confirm the package name, label and orange LAB icon remain distinct
-  from future production; same signer for existing Lab updates. Preserve
+  non-root Hub image digest for this stable release; CI passes.
+- [ ] Confirm stable package `org.team6344.jiggaplan`, name JiggaPlan and clean
+  icon remain distinct from Lab package `org.team6344.jiggaplan.lab` with
+  orange LAB branding. Keep per-package signing identity for future updates. Preserve
   encrypted signing backup and password separately.
 - [ ] Verify real prior-volume upgrade, records, active accounts/roles,
   shared alert state and persisted test attachments without reset.
@@ -28,8 +31,9 @@ the same as physical Android hardware.
 - [ ] Upgrade the existing Unraid Hub with the same data mapping; sign in on
   desktop and at least two actual workgroup tablets. Test iPhone/Safari browser
   access and trusted certificate validation.
-- [ ] Confirm in-place same-signer Lab APK upgrade and clean startup in both
-  tablet orientations; confirm launcher branding.
+- [ ] Confirm clean stable startup in both tablet orientations and correct launcher
+  branding. If transitioning from Lab, confirm all Lab edits are synchronized,
+  then install stable separately, sign into existing Hub and sync fresh cache.
 - [ ] Admin preview is read-only, Coach Planning works, Student edits are limited
   to assigned workspaces. Check own work, cross-team dependency context and
   forbidden actions on an actual non-Admin device.
@@ -65,13 +69,13 @@ the same as physical Android hardware.
 - [ ] Test full real-workgroup workflow with fictional data and obtain explicit
   operator/maintainer approval before production deployment.
 
-## Stable promotion (later, explicit approval)
+## Stable promotion and later deployment
 
-Publish 1.0.0 only after acceptance of the exact candidate's function and
-source, with a production package/name/icon separate from Lab. Keep signing
-identity stable for each package; verify package and certificate before release.
-A packaging/branding/version-only promotion must be documented and checked
-again; do not sneak extra feature changes into a stable build. Retain the Lab
-release, tag, source and history. Stable deployment requires fresh production
-sign-in/cache: sync and back up existing work first. No public production APK
-or stable promotion is implied by completion of the candidate.
+The authorized 1.0.0 promotion is packaging, production branding and version
+metadata over the accepted Beta 15 function set. Keep the Lab release, tag,
+source and separate package. Check exact stable source, artifact checksums,
+package and signature before installing or distributing. Do not infer completion
+of every physical test from acceptance. For a transition to stable, sync and
+back up existing work before fresh production sign-in/cache. See
+[upgrade to 1.0.0](UPGRADE-1.0.0.md). School deployment remains a separate local
+IT, data-handling and operator decision.

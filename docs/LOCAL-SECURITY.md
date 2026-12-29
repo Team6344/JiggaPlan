@@ -1,6 +1,6 @@
-# Local security, offline Admin recovery and full appdata recovery — Lab Beta 15
+# Local security, offline Admin recovery and full appdata recovery — 1.0.0
 
-**Lab-only, trusted LAN.** JiggaPlan is not security-audited for school or public Internet deployment. Do not port-forward the Hub. Use fictional data until deployment policy and storage protection are reviewed. A local operator with access to appdata has full authority over the Hub; protect host, Docker access, backups, reverse proxy, DNS, and client devices. Do not use credentials shared with other services. Follow the team/school's approved retention and access policy.
+**Trusted private LAN.** Stable release is not school deployment approval. JiggaPlan is not security-audited for school or public Internet deployment. Do not port-forward the Hub. Use fictional data until deployment policy and storage protection are reviewed. A local operator with access to appdata has full authority over the Hub; protect host, Docker access, backups, reverse proxy, DNS, and client devices. Do not use credentials shared with other services. Follow the team/school's approved retention and access policy.
 
 ## 1. Recover an existing Admin without recreating the database
 
@@ -8,11 +8,11 @@ This host-only procedure requires an authorized operator on the Unraid/Docker ho
 
 **Stop the Hub and keep it stopped during maintenance.** Confirm no second container or process uses that appdata directory. The CLI `--stopped` flag is an explicit operator declaration; a SQL transaction alone cannot detect every live container. Back up the stopped appdata directory before resetting a password. Never run against an unfamiliar path or a live database.
 
-Example for the normal dedicated Unraid appdata path and existing container name (adapt these to your actual configured mount/container; use the verified matching release image or immutable image digest):
+Example for the normal dedicated Unraid appdata path and stable container name. Existing installations may still be named JiggaPlan-Lab. Adapt these to your configured mount/container; use the verified matching release image or immutable image digest:
 
 ```sh
-CONTAINER=JiggaPlan-Lab
-IMAGE=ghcr.io/team6344/jiggaplan:0.0.1-beta.15
+CONTAINER=JiggaPlan
+IMAGE=ghcr.io/team6344/jiggaplan:1.0.0
 DATA=/mnt/user/appdata/jiggaplan
 
 docker stop "$CONTAINER"

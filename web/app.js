@@ -38,7 +38,7 @@ function showLogin(pref={},message=""){
  const form=make("form"),hub=make("input",{id:"hub-url",type:"url",placeholder:"http://192.168.1.10:8787",autocomplete:"url",required:native,value:pref.hub||stored?.hub||""});
  const user=make("input",{id:"username",required:true,autocomplete:"username",value:pref.username||stored?.username||"admin"});
  const pass=make("input",{id:"password",type:"password",required:true,autocomplete:"current-password"});
- form.append(make("h2",{},"Connect to your local Hub"),text("Sign in once on each device. After a successful sync, work can be cached and queued offline."),make("p",{class:"warning"},"Home Lab only. Use fictional aliases and sample data; do not enter actual student information. HTTP is for a trusted test LAN only."),
+ form.append(make("h2",{},"Connect to your local Hub"),text("Sign in once on each device. After a successful sync, work can be cached and queued offline."),make("p",{class:"warning"},"Use an approved local team Hub and non-personal workgroup aliases. Do not enter student records or sensitive information. Use trusted HTTPS for team use; HTTP is for local practice only."),
   native?field("Hub address",hub):make("p",{class:"small"},"Browser uses this Hub's origin. Trusted HTTPS is needed for offline shell caching."),
   field("Local account",user),field("Password",pass),make("button",{type:"submit",class:"primary"},"Sign in"));
  form.addEventListener("submit",async e=>{
@@ -785,7 +785,7 @@ function customViewEditor(existing,onSaved){
 }
 function accountEditor(existing,onSaved){
  if(ownershipInfo()?.accountFlow!==1){say("Upgrade the Hub to Beta 11.1 and sync before account setup.");return;}
- const user=make("input",{value:existing?.username||"",placeholder:"mechanical-student",autocomplete:"off",disabled:!!existing,"aria-label":"Fictional alias"});
+ const user=make("input",{value:existing?.username||"",placeholder:"mechanical-student",autocomplete:"off",disabled:!!existing,"aria-label":"Local account alias"});
  const password=make("input",{type:"password",autocomplete:"new-password","aria-label":"Password",maxlength:128});
  const type=choose([["admin","Admin"],["coach","Coach"],["student","Student"]],existing?existing.role==="admin"?"admin":existing.role==="mentor"?"coach":"student":"student",{"aria-label":"Account type"});
  const assignment=choose([["","Choose workspaces directly"],...customViews.map(v=>["view:"+v.id,v.name])],existing?.viewId?"view:"+existing.viewId:"",{"aria-label":"View preset"});
@@ -813,7 +813,7 @@ function accountEditor(existing,onSaved){
  template.addEventListener("change",()=>{const t=templates.find(x=>x.key===template.value);if(!t)return;user.value=t.alias;type.value=t.type;assignment.value="";for(const c of workspaces.querySelectorAll("input"))c.checked=t.ids.includes(c.value);password.value="";password.type="password";show();});
  const generate=btn("Generate unique password",()=>{const bytes=crypto.getRandomValues(new Uint8Array(18));password.value=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");password.type="text";password.focus();password.select();});
  passwordSlot.append(generate,passwordHelp);
- const body=make("div",{class:"form-grid"},existing?null:make("div",{class:"full"},field("Standard account template",template),text("Template preselects the alias, role and workspace checkboxes. Change the alias if it is already taken. No account is created until you save.")),field("Fictional alias",user),passwordSlot,field("Account type",type),viewField,make("div",{class:"full small"},roleHelp),
+ const body=make("div",{class:"form-grid"},existing?null:make("div",{class:"full"},field("Standard account template",template),text("Template preselects the alias, role and workspace checkboxes. Change the alias if it is already taken. No account is created until you save.")),field("Local account alias",user),passwordSlot,field("Account type",type),viewField,make("div",{class:"full small"},roleHelp),
  make("div",{class:"full"},btn(existing?"Save account":"Create local account",async()=>{try{const role=type.value,preset=viewOf(assignment.value),ids=chosen(),requiresPassword=!existing||promotion(),min=passwordMin();if(role==="student"&&!ids.length)throw Error("Choose at least one workspace");if(promotion()&&ownershipInfo()?.rolePasswordPolicy!==1)throw Error("Upgrade the Hub before promoting an account to Admin.");if(requiresPassword&&(password.value.length<min||password.value.length>128))throw Error("Use a password of "+min+"–128 characters");await request(existing?"/api/accounts/edit":"/api/accounts","POST",{username:user.value.trim().toLowerCase(),...(requiresPassword?{password:password.value}:{}),role,viewId:role==="student"&&preset?preset.id:"",workspaceIds:role==="student"?ids:[]});password.value="";closeModal();say("Account saved on Hub. Sign into its assigned group tablet.");await onSaved();render();}catch(e){say(e.message);}},"primary"),btn("Cancel",closeModal)));
  openModal(existing?"Edit account":"New account",body);
 }

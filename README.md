@@ -9,11 +9,12 @@ work. It runs on your team's own local Hub, with an Android tablet app and a
 responsive browser interface. No hosted account service, ads, AI or required
 cloud subscription.
 
-> **Current release: Lab v0.0.1 Beta 15 (1.0 release candidate).** Use fictional
-> practice data on a trusted local network. Production 1.0.0 will be considered
-> after physical tablet acceptance and deployment/security review. The Lab APK
-> has a distinct orange LAB icon, name and package; do not install a Lab build
-> as if it were a released production app.
+> **Current release: JiggaPlan 1.0.0.** The first stable release promotes the
+> accepted Beta 15 functionality with a separate production app identity.
+> [Download the stable release](https://github.com/Team6344/JiggaPlan/releases/tag/v1.0.0).
+> Stable means release-approved software, not a school security certification.
+> Use only approved non-sensitive planning data on a trusted private network;
+> complete local deployment review before school use.
 
 ## See it in action
 
@@ -38,7 +39,7 @@ choose the season, workspace and project, and open task details to see
 
 1. Install the matching Hub image on your own server. See [Unraid](docs/UNRAID.md)
    or [Docker and browser installation](docs/INSTALLATION.md).
-2. Open the app in a browser or install the matching signed Lab APK. Browser on
+2. Open the app in a browser or install the matching signed JiggaPlan APK. Browser on
    iPhone, desktop or tablet; Android bundles its app shell.
 3. Sign in as Admin; create your fictional practice season, Coach and Student
    group accounts. A shared tablet normally signs into its workgroup account.
@@ -46,9 +47,11 @@ choose the season, workspace and project, and open task details to see
    review. Coaches review and approve where required. Sync edits before ending
    a session.
 
-Already running the Lab? Follow [Beta 15 upgrade](docs/UPGRADE-BETA15.md).
-Back up the stopped appdata directory, keep the existing volume and account
-credentials, and upgrade Hub before the clients. Do not reset data.
+Already running the Lab? Follow [upgrade to 1.0.0](docs/UPGRADE-1.0.0.md).
+Sync all Lab clients, back up the stopped appdata directory, and keep the existing
+Hub volume and credentials. The stable Android package is separate: sign in
+again after install and sync a fresh cache. Do not reset data or remove the Lab
+app until pending work is safely confirmed.
 
 ### Pick your guide
 
@@ -95,14 +98,14 @@ and [JiggaGrid](https://github.com/Team6344/Jiggawattz-Pit-Command) are separate
 - [Password policy](docs/PASSWORD-POLICY.md) · [security and recovery](docs/LOCAL-SECURITY.md)
 - [Data handling and deployment limits](docs/LIMITATIONS.md)
 - [Developer build and verification](docs/DEVELOPMENT.md)
-- [1.0 release acceptance checklist](docs/RELEASE-READINESS.md)
+- [Release verification and deployment checklist](docs/RELEASE-READINESS.md)
 
 The Hub is a single local server; use trusted HTTPS on approved private LAN.
 HTTP is only for fictional home testing. Use one active tab per account per browser profile; different physical devices synchronize independently. Clients retain planning records and
 session data locally; **workspace filters are not confidentiality boundaries**.
 Do not store actual student information, sponsor contact details or other
-confidential material in this candidate. School approval, real device testing
-and a backup/recovery drill are necessary before deployment.
+confidential material. School approval, deployment-specific device verification
+and a backup/recovery drill are necessary before school use.
 
 ## Source and license
 

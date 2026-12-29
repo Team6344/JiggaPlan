@@ -1,4 +1,4 @@
-# Local account password policy — Lab Beta 14
+# Local account password policy — JiggaPlan 1.0.0
 
 The Hub remains private and local. New Coach and Student accounts and their Admin-issued password resets accept 8–128 characters; Admin accounts retain 12–128 characters. No required uppercase, lowercase, digit, or symbol classes are imposed. Unique passwords per account are still recommended. Use the existing Generate unique password option when convenient.
 

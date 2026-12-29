@@ -1,8 +1,8 @@
 # Reusable season templates
 
 Use **Settings → Season templates** as Admin, or **Planning → Season templates**
-as Coach. Students do not manage templates. Templates require a reachable Beta 14
-Hub; importing an offline JSON file never modifies or queues changes by itself.
+as Coach. Students do not manage templates. Templates require a reachable compatible
+Hub (1.0.0 for stable clients); importing an offline JSON file never modifies or queues changes by itself.
 
 1. Choose an existing active season and choose **Kickoff** or **Competition**
    as the date anchor. Enter the date of that event in the old season. Export

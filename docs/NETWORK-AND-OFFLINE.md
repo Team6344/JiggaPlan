@@ -2,7 +2,8 @@
 
 ## Scope and safe defaults
 
-Beta 15, the 1.0 release candidate, is for a trusted home test with fictional records. It is **not audited
+JiggaPlan 1.0.0 is for non-sensitive planning on an authorized private LAN. Start
+with fictional practice records; the stable release is **not audited or certified
 for school use**. The container listens on port 8787 and is published to
 127.0.0.1 by default. Change JIGGAPLAN_BIND to a private host LAN interface for
 testing with another device. Never port-forward it or publish it directly.

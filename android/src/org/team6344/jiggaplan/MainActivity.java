@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only. Team 6344. */
-package org.team6344.jiggaplan.lab;
+package org.team6344.jiggaplan;
 
 import android.app.Activity;
 import android.content.Intent;
@@ -70,7 +70,7 @@ public final class MainActivity extends Activity {
                     try{return new WebResourceResponse(mime(file),file.endsWith(".png")?null:"UTF-8",getAssets().open("www/"+file));}catch(IOException e){return blocked(404);}
                 }
                 // Only the app's explicitly configured Hub API can be requested.
-                // Cleartext is limited to private IPv4/home LAN for the Lab.
+                // Cleartext is limited to private IPv4/home LAN for local practice.
                 // HTTPS retains Android's normal certificate validation.
                 if(host!=null&&path!=null&&path.startsWith("/api/")&&("https".equals(scheme)||"http".equals(scheme)&&privateLan(host))&&Arrays.asList("GET","POST","OPTIONS").contains(request.getMethod()))return null;
                 return blocked(403);

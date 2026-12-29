@@ -278,7 +278,7 @@ export class Store{
  }
  createAccount(actor,data){
   if(this.account(actor.username)?.role!=="admin"||!this.account(actor.username)?.active)fail("Admin only",403);
-  const {username}=data;if(typeof username!=="string"||!userPattern.test(username))fail("Use a fictional account alias");
+  const {username}=data;if(typeof username!=="string"||!userPattern.test(username))fail("Use a non-personal local account alias");
   const {role,workspaceId,viewId,direct}=this.accountAssignment(data);
   if(this.account(username))fail("That account already exists",409);
   const hashed=passwordHash(data.password,{role});

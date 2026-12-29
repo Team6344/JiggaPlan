@@ -1,4 +1,4 @@
-# Task attachments and storage — Lab Beta 14
+# Task attachments and storage — JiggaPlan 1.0.0
 
 Task attachments now support explicit PDF drawings, JPEG/PNG photos and UTF-8 TXT documents. Typed evidence references remain lightweight text metadata; neither the Hub nor tablets open, copy or fetch external reference URLs. **Binary files are not automatically synchronized, previewed inline, or cached offline.** Use fictional test content only; do not upload sensitive or personal information.
 

@@ -1,4 +1,4 @@
-# Shared local Hub alerts (Beta 13)
+# Shared local Hub alerts (JiggaPlan 1.0.0)
 
 Alerts and their read status belong to the **local account**, not the browser
 or tablet. A shared workgroup account shares notifications and acknowledgements;

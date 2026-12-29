@@ -47,17 +47,18 @@ export BUILD_TOOLS=/path/to/build-tools/36.0.0
 export PLAN_KEYSTORE=/private/path/to/JiggaPlan-signing-backup.p12
 # Set PLAN_KEYSTORE_PASS privately; never commit or print it.
 bash android/build.sh
-"$BUILD_TOOLS/apksigner" verify --verbose --print-certs android/output/JiggaPlan-Lab-0.0.1-beta.15.apk
+"$BUILD_TOOLS/apksigner" verify --verbose --print-certs android/output/JiggaPlan-1.0.0.apk
 ```
 
-The build enforces explicit beta version matching. Package
-`org.team6344.jiggaplan.lab`, minSdk28 (Android 9). Confirm version code and version name from the manifest and packaged APK before publishing. The same signing
+The build enforces matching version/package metadata. Stable package
+`org.team6344.jiggaplan`, minSdk28 (Android 9), is separate from Lab
+`org.team6344.jiggaplan.lab`. Confirm version code and version name from the manifest and packaged APK before publishing. The same signing
 certificate is needed for in-place updates. Preserve encrypted key backup
 and password separately, test restoration; do not include them in source ZIP,
 GitHub or public release. Native export and explicit file save use Android's system document
 picker; no broad storage permission. Actual picker/save hardware behavior must be verified. SSL certificate errors are not bypassed.
 
-## Candidate regression coverage
+## Release regression coverage
 
 Run the current Node test suite and actual browser checks for scoped tasks, alerts,
 attachments, season templates, bulk tasks, password policy and startup. Historical
@@ -71,7 +72,7 @@ fixtures; document skips and limitations along with the specific CI run.
 Run checks, tests, browser integration, Android package/signature and
 checksum verification; keep matching source/archive. Validate real hardware,
 Docker persistence, HTTPS and actual competition/school requirements before
-any deployment decision. No remote installation into school systems. The [release checklist](RELEASE-READINESS.md) governs candidate acceptance and a separately packaged stable app. No production 1.0.0 public release until authorized.
+any deployment decision. No remote installation into school systems. The [release checklist](RELEASE-READINESS.md) records the distinction between software release acceptance and physical device/school deployment verification. Keep Lab and stable source, package and release history separate.
 
 ## Beta 1 disk upgrade regression
 

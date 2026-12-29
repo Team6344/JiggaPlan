@@ -1,4 +1,4 @@
-# Bulk task editing — Lab Beta 14
+# Bulk task editing — JiggaPlan 1.0.0
 
 Bulk edits are an opt-in Coach/Admin workflow. Student boards are unchanged.
 

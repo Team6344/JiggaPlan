@@ -2,7 +2,7 @@
 
 [Back to README](../README.md)
 
-These are **actual JiggaPlan Lab Beta 15 release-candidate browser captures** of a throwaway local Hub, not UI mockups or physical tablet photographs. The 96-task practice dataset uses fictional progress, sanitized example season/event names and fictional accounts. The orange **LAB** marker distinguishes this testing build from a future production build. No real student, sponsor, credentials or confidential team records appear.
+These are **actual JiggaPlan 1.0.0 production web-interface browser captures**, from a throwaway local Hub, not UI mockups or physical tablet photographs. The 96-task practice dataset uses fictional progress, sanitized example season/event names and fictional accounts. The stable app shows its release number; separate Lab builds retain the orange **LAB** launcher ribbon and Lab identity. No real student, sponsor, credentials or confidential team records appear.
 
 Click any screenshot to open its full-resolution image. Layouts adapt to the tablet or browser size; the examples show desktop, 1280×800 landscape, 800×1280 portrait and 390×844 phone-width browser viewports.
 
@@ -96,4 +96,4 @@ PLAN_TEST_BACKUP=/path/to/fictional-96-task-plan.json \
 node --experimental-sqlite tests/release-screenshots.mjs
 ```
 
-Requires Node.js (22.13+) with SQLite, Playwright and its supported Chromium. Set `SCREENSHOT_DIR` to keep new captures separate from the checked-in ones. Screenshots validate visual layout and workflow, not physical Fire-tablet or phone hardware, school IT approval, or Android document-picker and file-saving behavior.
+Requires Node.js (22.13+) with SQLite, Playwright and its supported Chromium. Set `SCREENSHOT_DIR` to keep new captures separate from the checked-in ones. Screenshots validate visual layout and workflow, not physical Fire-tablet or phone hardware, school IT or school deployment approval, or Android document-picker and file-saving behavior. Use only authorized non-sensitive planning information on your own private, approved Hub.

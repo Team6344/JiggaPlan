@@ -1,4 +1,4 @@
-# JiggaPlan Lab — Team 6344
+# JiggaPlan — Team 6344
 Original local planning implementation by Yale Jiggawattz, FRC Team 6344, 2026.
 GPL-3.0-only; see LICENSE. No warranty. No affiliation with or endorsement by FIRST implied.
 Team logo asset is Team 6344's previously supplied artwork, also published in

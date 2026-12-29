@@ -15,7 +15,7 @@ try{
  const modal=p.locator("#modal"),row=name=>p.locator("#content .row.panel").filter({has:p.getByText(name,{exact:true})});
  async function create(template,alias){
   await p.getByRole("button",{name:"+ New account",exact:true}).click();await modal.getByLabel("Standard account template").selectOption(template);
-  await modal.getByLabel("Fictional alias").fill(alias);
+  await modal.getByLabel("Local account alias").fill(alias);
   assert.equal(await modal.getByLabel("Password",{exact:true}).getAttribute("minlength"),"8");
   await modal.getByLabel("Password",{exact:true}).fill(p8);await modal.getByRole("button",{name:"Create local account"}).click();await row(alias).waitFor();
  }

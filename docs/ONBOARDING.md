@@ -1,6 +1,6 @@
 # Coach/Admin onboarding — first shop trial
 
-**Beta 15 candidate, fictional practice only.** Print this page and the
+**JiggaPlan 1.0.0 — fictional practice session.** Print this page and the
 [Student quick start](STUDENT.md) for the practice session.
 
 ## Admin: prepare before students arrive
@@ -16,8 +16,9 @@
 - [ ] Preview each Student view, then test an actual Student login.
 - [ ] Confirm attachment quota and location, practice a full backup/recovery
   drill, retain a private backup outside the active data directory.
-- [ ] Connect each tablet, confirm sync, install the matching Lab APK if needed;
-  check the orange LAB launcher. Do not clear unsent edits.
+- [ ] Connect each tablet, confirm sync, install the matching JiggaPlan APK if needed.
+  Stable uses the clean launcher; Lab has the orange LAB band. Sync any Lab
+  queue before signing into stable. Do not clear unsent edits.
 
 ## Coach: demonstrate the work loop
 
