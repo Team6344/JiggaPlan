@@ -23,6 +23,17 @@ function normalizeOwner(value,workspaceId){
  if(value.type==="account"){if(typeof value.username!=="string"||!userPattern.test(value.username))fail("Invalid owner alias");return{type:"account",workspaceId,username:value.username};}
  return{type:value.type,workspaceId};
 }
+function normalizeEvidence(values){
+ if(!Array.isArray(values)||values.length>12)fail("Up to 12 evidence references per record");
+ return values.map(v=>{
+  if(!v||typeof v!=="object"||!["drawing","document","photo","other"].includes(v.type))fail("Choose an evidence type");
+  const label=str(v.label,120),reference=str(v.reference,500),revision=str(v.revision,80);
+  if(!label||!reference||!revision||/[\x00-\x1f\x7f]/.test(reference))fail("Evidence label, reference and revision required");
+  if(/^[a-z][a-z0-9+.-]*:/i.test(reference)&&!/^([a-z]:[\\/]|https:\/\/)/i.test(reference))fail("Only HTTPS links or plain local paths/references");
+  if(/^https:/i.test(reference)){let u;try{u=new URL(reference);}catch{fail("Invalid HTTPS reference");}if(u.protocol!=="https:"||u.username||u.password||u.search||u.hash)fail("Use a plain HTTPS URL without credentials, query or fragment");}
+  return {type:v.type,label,reference,revision};
+ });
+}
 function normalizeFields(raw){
  if(!raw||typeof raw!=="object"||Array.isArray(raw))fail("Invalid record");
  const r={...defaults,...raw};
@@ -34,7 +45,7 @@ function normalizeFields(raw){
  if(!Number.isInteger(out.durationDays)||out.durationDays<1||out.durationDays>365)fail("Duration must be 1–365 days");
  if(!Array.isArray(r.checklist)||r.checklist.length>30)fail("Checklist limit is 30");
  out.checklist=r.checklist.map(c=>{if(!c||typeof c.done!=="boolean")fail("Invalid checklist item");const text=str(c.text,200);if(!text)fail("Empty checklist item");return{text,done:c.done};});
- if(r.owner!==undefined&&r.owner!==null){if(out.kind!=="task")fail("Ownership applies only to tasks");out.owner=normalizeOwner(r.owner,r.workspaceId);}return out;
+ if(r.evidenceRefs!==undefined){if(!WORK.includes(r.kind))fail("Evidence applies only to work records");out.evidenceRefs=normalizeEvidence(r.evidenceRefs);}if(r.owner!==undefined&&r.owner!==null){if(out.kind!=="task")fail("Ownership applies only to tasks");out.owner=normalizeOwner(r.owner,r.workspaceId);}return out;
 }
 function validateRef(record,records){
  const ref=(key,kind,required=false)=>{
@@ -177,7 +188,7 @@ export class Store{
   const allowed=new Set(workspaces.map(r=>r.id)),accounts=this.db.prepare("SELECT username FROM accounts WHERE active=1 ORDER BY username").all().map(r=>this.account(r.username));
   const eligibleByWorkspace=Object.fromEntries(workspaces.map(w=>[w.id,accounts.filter(a=>a.role==="lead"?a.workspaceIds.includes(w.id):fresh.role!=="lead").map(a=>a.username)]));
   const invalidOwnerIds=all.filter(r=>r.kind==="task"&&allowed.has(r.workspaceId)&&r.owner&&(r.owner.type==="review"||r.owner.workspaceId!==r.workspaceId||r.owner.type==="account"&&!this.ownerEligible(r.owner.username,r.workspaceId))).map(r=>r.id);
-  return{version:1,accountFlow:1,defaultTeamOwnership:true,eligibleByWorkspace,invalidOwnerIds};
+  return{version:1,accountFlow:1,defaultTeamOwnership:true,readinessTools:1,eligibleByWorkspace,invalidOwnerIds};
  }
  listAccounts(actor){const current=this.account(actor.username);if(current?.role!=="admin"||!current.active)fail("Admin only",403);return this.db.prepare("SELECT username FROM accounts ORDER BY username").all().map(x=>this.account(x.username));}
  accountAssignment(data){
@@ -231,6 +242,12 @@ export class Store{
    const updated=this.account(username);this.configAudit(actor.username,"account-edit",username,this.scopeSummary(old)+" → "+this.scopeSummary(updated),[username]);return updated;
   });
  }
+ resetPassword(actor,{username,password}){
+  const source=this.account(actor.username),target=this.account(username);
+  if(!source?.active||source.role!=="admin"||!target?.active||target.role==="admin")fail("Admin may reset active non-admin accounts only",403);
+  const hashed=passwordHash(password);
+  return this.tx(()=>{this.db.prepare("UPDATE accounts SET password=? WHERE username=?").run(hashed,username);this.db.prepare("DELETE FROM sessions WHERE username=?").run(username);this.configAudit(actor.username,"password-reset",username,"Password reset; sessions revoked",[username]);return {ok:true};});
+ }
  disableAccount(actor,username){
   if(this.account(actor.username)?.role!=="admin"||!this.account(actor.username)?.active||username===actor.username)fail("Admin cannot disable their current account",403);
   this.tx(()=>{this.db.prepare("UPDATE accounts SET active=0 WHERE username=?").run(username);this.db.prepare("DELETE FROM sessions WHERE username=?").run(username);this.configAudit(actor.username,"account-disable",username,"Account disabled",[username]);});
@@ -261,6 +278,7 @@ export class Store{
   if(!Number.isSafeInteger(op.baseRev)||op.baseRev<0)fail("Invalid base revision");
   if((current?.rev||0)!==op.baseRev)fail("Record changed since this edit; review current revision",409);
   let r;const action=op.action;
+  if((action==="create"||action==="edit")&&Object.hasOwn(op.fields||{},"evidenceRefs"))fail("Use dedicated revision-checked evidence action",403);
   if((action==="create"||action==="edit")&&Object.hasOwn(op.fields||{},"owner"))fail("Use the dedicated revision-checked assignment action",403);
   if(action==="create"){
    if(current)fail("Record already exists",409);if(records.length>=MAX_RECORDS)fail("Dataset record limit reached");
@@ -277,6 +295,10 @@ export class Store{
     if(actor.role==="lead"&&r.seasonId!==current.seasonId)fail("Only Admin or Coach may move work between seasons",403);
     if(actor.role==="lead"&&!canEdit(actor,r))fail("Destination workspace outside assigned view",403);
     validateRef(r,records);
+   }else if(action==="evidence"){
+    if(!canEdit(actor,current)||!WORK.includes(current.kind))fail("Role cannot edit evidence",403);
+    if(["approved","submitted"].includes(current.status))fail("Return reviewed work before changing evidence",409);
+    r={...current,evidenceRefs:normalizeEvidence(op.fields?.evidenceRefs),rev:current.rev+1,approvalBasis:{},updated:now()};
    }else if(action==="assign"){
     if(current.kind!=="task"||current.isIdea||!canEdit(actor,current))fail("Role cannot assign this task",403);
     if(["approved","submitted"].includes(current.status))fail("Return reviewed work before changing assignment",409);

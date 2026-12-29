@@ -1,0 +1,7 @@
+# Lab Beta 12 upgrade
+
+**Hub first.** Sync all devices and resolve or export pending/conflicted work; export the portable JSON as a secondary review copy. Stop the previous container and make a full stopped appdata backup ([local security & recovery](LOCAL-SECURITY.md)). Change only the image tag to `ghcr.io/team6344/jiggaplan:0.0.1-beta.12`; preserve the /data mapping, ports, credentials and account aliases. No reset or import. Existing records, account roles, ownership and history are unchanged.
+
+New alerts establish a baseline at first confirmed sync. Read state remains on the device. Evidence is optional typed metadata, not file storage. Existing clients continue using old workflows on the new Hub, preserving typed metadata on ordinary edits, but cannot add typed references; use the matching Beta 12 client for new features. A Beta 12 client on an older Hub disables the tools and holds queued evidence rather than silently dropping it. Do not downgrade after enabling new features without a full pre-upgrade restore.
+
+To recover a lost Admin credential, use the documented stopped-container host-only procedure. To restore a full snapshot, stage a copy with a new epoch and revoked sessions before restarting; stale queued edits require explicit review after sign-in. Never replace a running database. The JSON export is not a full account backup. Never upload full appdata archives or credentials to public services. For HTTPS use only a trust-verified reverse proxy as documented; no public port forwarding.

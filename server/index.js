@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { Store,StoreError } from "./store.js";
 const root=fileURLToPath(new URL("../web/",import.meta.url));
-const files={"/":"index.html","/index.html":"index.html","/app.js":"app.js","/sync.js":"sync.js","/model.js":"model.js","/styles.css":"styles.css","/manifest.webmanifest":"manifest.webmanifest","/sw.js":"sw.js","/assets/yale-jiggawattz.png":"assets/yale-jiggawattz.png","/assets/icon-192.png":"assets/icon-192.png","/assets/icon-512.png":"assets/icon-512.png","/assets/icon-maskable-512.png":"assets/icon-maskable-512.png","/license.txt":"../LICENSE","/notice.txt":"../NOTICE.md"};
+const files={"/":"index.html","/index.html":"index.html","/app.js":"app.js","/alerts.js":"alerts.js","/sync.js":"sync.js","/model.js":"model.js","/styles.css":"styles.css","/manifest.webmanifest":"manifest.webmanifest","/sw.js":"sw.js","/assets/yale-jiggawattz.png":"assets/yale-jiggawattz.png","/assets/icon-192.png":"assets/icon-192.png","/assets/icon-512.png":"assets/icon-512.png","/assets/icon-maskable-512.png":"assets/icon-maskable-512.png","/license.txt":"../LICENSE","/notice.txt":"../NOTICE.md"};
 const mime={".html":"text/html; charset=UTF-8",".js":"text/javascript; charset=UTF-8",".css":"text/css; charset=UTF-8",".webmanifest":"application/manifest+json",".png":"image/png",".txt":"text/plain; charset=UTF-8",".md":"text/plain; charset=UTF-8"};
 const originNative="http://appassets.androidplatform.net";
 const originNativeSecure="https://appassets.androidplatform.net";
@@ -28,7 +28,7 @@ export function makeServer(store,{hosts=[]}={}){
   if(!hostAllowed(req.headers.host,hosts))return json(res,400,{error:"Hub host not authorized; add trusted hostname to JIGGAPLAN_ALLOWED_HOSTS"});
   let url;try{url=new URL(req.url,"http://localhost");}catch{return json(res,400,{error:"Invalid path"});}
   const path=url.pathname,method=req.method;
-  if(path==="/health")return json(res,200,{status:"ok",version:"0.0.1-beta.11.1"});
+  if(path==="/health")return json(res,200,{status:"ok",version:"0.0.1-beta.12"});
   if(path.startsWith("/api/")){
    const supplied=req.headers.origin;
    const native=supplied===originNative||supplied===originNativeSecure;
@@ -59,6 +59,7 @@ export function makeServer(store,{hosts=[]}={}){
     if(path==="/api/views"&&method==="GET")return json(res,200,{views:store.listViews(actor)});
     if(path==="/api/views"&&method==="POST")return json(res,200,{view:store.saveView(actor,await readJson(req))});
     if(path==="/api/views/delete"&&method==="POST"){store.deleteView(actor,(await readJson(req)).id);return json(res,200,{ok:true});}
+    if(path==="/api/accounts/password"&&method==="POST")return json(res,200,store.resetPassword(actor,await readJson(req)));
     if(path==="/api/accounts/disable"&&method==="POST"){store.disableAccount(actor,(await readJson(req)).username);return json(res,200,{ok:true});}
     if(path==="/api/export"&&method==="GET")return json(res,200,store.export(actor));
     if(path==="/api/reset-sample"&&method==="POST")return json(res,200,store.resetSample(actor,await readJson(req)));

@@ -43,6 +43,7 @@ export class SyncEngine{
   const current=byId(this.state.records,recordId);
   if(action==="create"&&fields.kind==="task"&&fields.ownershipChoice!==undefined&&this.state.ownership?.accountFlow!==1)throw Error("Upgrade Hub to Beta 11.1 and sync before creating newly owned tasks");
   if(this.state.account?.role==="mentor"&&["season","workspace","project"].includes(fields.kind||current?.kind)&&this.state.ownership?.accountFlow!==1)throw Error("Upgrade Hub to Beta 11.1 for Coach planning access");
+  if(action==="evidence"&&this.state.ownership?.readinessTools!==1)throw Error("Upgrade Hub to Beta 12 and sync before adding evidence references");
   if(action==="assign"&&this.state.ownership?.version!==1)throw Error("Upgrade the Hub to Beta 11 and sync before assigning tasks");
   const queued=this.state.queue.filter(x=>x.recordId===recordId);
   if((queued.length&&(action!=="checklist"||queued.some(x=>x.action!=="checklist")))||this.state.conflicts.some(x=>x.op.recordId===recordId))throw Error("Resolve the existing queued edit or conflict for this record first");
@@ -71,6 +72,7 @@ export class SyncEngine{
   if(this.running)return;this.running=true;this.notify("sync");
   try{
    const me=await this.request("/api/me");if(!me?.account||typeof me.account.username!=="string"||!["admin","mentor","lead"].includes(me.account.role))throw new HubError("Invalid Hub account response",502);this.save(s=>{s.account=me.account;s.ownership=ownerInfo(me.ownership);},"account");
+   if(this.state.queue.some(op=>op.action==="evidence")&&this.state.ownership?.readinessTools!==1)throw new HubError("Upgrade the Hub to Beta 12; queued evidence remains saved",409);
    if(this.state.queue.some(op=>op.action==="assign")&&this.state.ownership?.version!==1)throw new HubError("Upgrade the Hub to Beta 11; queued assignments remain saved",409);
    if(this.state.ownership?.accountFlow!==1&&this.state.queue.some(op=>op.action==="create"&&op.fields?.ownershipChoice!==undefined||this.state.account?.role==="mentor"&&["season","workspace","project"].includes(op.fields?.kind||byId(this.state.records,op.recordId)?.kind)))throw new HubError("Upgrade Hub to Beta 11.1; queued planning edits remain saved",409);
    await this.pull();
@@ -87,7 +89,7 @@ export class SyncEngine{
    }
    await this.pull();
    // Scope can be revoked while a slow pull/ACK is in flight. Verify again before presentation commit.
-   const finalMe=await this.request("/api/me");if(!finalMe?.account||typeof finalMe.account.username!=="string"||!["admin","mentor","lead"].includes(finalMe.account.role))throw new HubError("Invalid Hub account response",502);this.save(s=>{s.account=finalMe.account;s.ownership=ownerInfo(finalMe.ownership);},"account");return true;
+   const finalMe=await this.request("/api/me");if(!finalMe?.account||typeof finalMe.account.username!=="string"||!["admin","mentor","lead"].includes(finalMe.account.role))throw new HubError("Invalid Hub account response",502);this.save(s=>{s.account=finalMe.account;s.ownership=ownerInfo(finalMe.ownership);},"account");if(finalMe.epoch&&finalMe.epoch!==this.state.epoch)throw new HubError("Hub dataset changed during sync; retry to verify",409);return true;
   }finally{this.running=false;this.notify("sync");}
  }
 }

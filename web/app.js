@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 import { KINDS,WORK,PRIORITIES,byId,canApprove,canEdit,effectiveStatus,validApproval,readiness,sortByDue,randomId,startReasons,needsReview,boardStatus,scheduleEnd,scheduleWarnings,dependencyState,dependencyGraph,accountWorkspaceIds } from "./model.js";
+import {reconcileAlerts,alertsFor} from "./alerts.js";
 import { SyncEngine,HubError,apiFactory,hubUrl,stateKey } from "./sync.js";
 const $=id=>document.getElementById(id);
 const native=location.hostname==="appassets.androidplatform.net";
 const pointer="jiggaplan.active.v1";
 let engine=null,request=null,account=null,view="task",filters={season:"",workspace:"",project:""},statusMessage="Offline cache · connect to Hub",lastSync="",busy=false,modalContext="",hubConfirmed=false,boardSort="due",timelineOffset=0,timelineMode="days",previewWorkspace="",savedAdminFilters=null,customViews=[],previewAccounts=[],uiState=null,renderKey="",authInvalid=false;
 let timelineFrom="",timelineTo="",timelineJump="",flowFocus="",flowZoom=1,checkTimer=null,graphCache=new Map();
-let syncCondition="normal";
+let syncCondition="normal",alertState=null,alertKey="";
 let taskSearch="",flowFull=false,flowJump="",boardJump="",flowHighlight="",searchTimer=null;
 const labelMap={task:"Board",mywork:"My Work",timeline:"Timeline",flow:"Flow",admin:"Settings"};
 const kindLabel={season:"Season",workspace:"Workspace / subteam",project:"Project",task:"Task",requirement:"Requirement",decision:"Concept decision",handoff:"Handoff",test:"Inspection / test evidence",gate:"Engineering gate",meeting:"Meeting"};
@@ -63,6 +64,7 @@ function combinePending(snapshot,live){
 function connect(hub,username,initial={}){
  previewWorkspace="";savedAdminFilters=null;customViews=[];previewAccounts=[];graphCache.clear();taskSearch="";flowFocus="";flowFull=false;flowHighlight="";uiState=null;renderKey="";authInvalid=false;hubConfirmed=false;syncCondition=navigator.onLine===false?"offline":"normal";
  const key=stateKey(hub,username);
+ alertKey=key+":alerts-v1";try{alertState=JSON.parse(localStorage.getItem(alertKey));}catch{alertState=null;}
  let current;const api=apiFactory(hub,()=>current?.state.token);request=api;
  current=new SyncEngine({storage:localStorage,key,initial:{hub,username,...initial},request:api,notify:(source)=>{
   if(engine!==current)return;const next=current.state.account,changed=account&&next&&!sameScope(account,next);
@@ -90,6 +92,7 @@ async function syncNow(){
    }
    // One atomic presentation commit after all pages/ACKs; no-op renders are skipped.
    uiState=current.state;hubConfirmed=navigator.onLine!==false;syncCondition=hubConfirmed?"normal":"offline";lastSync=new Date().toLocaleTimeString();statusMessage=hubConfirmed?"Hub confirmed · "+lastSync:"Offline / Hub unavailable · edits retained";say("");
+   if(hubConfirmed&&current.state.ownership?.readinessTools===1){alertState=reconcileAlerts(alertState,{account,records:current.state.records,epoch:current.state.epoch,day:localDay(),invalidOwnerIds:current.state.ownership.invalidOwnerIds});saveAlerts();}
   }
  }catch(e){
   if(engine!==current)return;hubConfirmed=false;uiState={...combinePending(uiState||current.state,current.state),ownership:current.state.ownership};
@@ -97,7 +100,7 @@ async function syncNow(){
   else if(e instanceof HubError&&e.status===0){syncCondition="offline";statusMessage="Offline / Hub unavailable · edits retained";}
   else{syncCondition="error";statusMessage="Sync error · edits retained";}
   say(e.message);
- }finally{if(engine===current){busy=false;render();}}
+ }finally{if(engine===current){busy=false;render();if(modalContext==="alerts"&&!authInvalid)showAlerts();}}
 }
 $("sync-now").addEventListener("click",syncNow);
 $("lock").addEventListener("click",async()=>{
@@ -173,9 +176,25 @@ function visible(kind){
  for(const op of (uiState?.queue||[]))if(op.action==="create"&&op.fields.kind===kind&&!byId(list,op.recordId)&&filtered({...op.fields,id:op.recordId,status:"draft"}))list.push({...op.fields,id:op.recordId,rev:0,status:"draft",approvalBasis:{}});
  return list.sort(boardSort==="title"?(a,b)=>a.title.localeCompare(b.title):boardSort==="workspace"?(a,b)=>title(a.workspaceId).localeCompare(title(b.workspaceId))||sortByDue(a,b):sortByDue);
 }
+function saveAlerts(){try{localStorage.setItem(alertKey,JSON.stringify(alertState));}catch{say("Could not save alert read state on this device.");}}
+function currentAlerts(){return !authInvalid&&!previewWorkspace&&account&&uiState?.ownership?.readinessTools===1?alertsFor(alertState,account,uiState.epoch):[];}
+const alertLabels={"assigned":"Newly assigned","unblocked":"Newly unblocked","due-soon":"Due within 3 days","overdue":"Overdue"};
+function showAlerts(){
+ if(authInvalid||previewWorkspace)return;
+ const list=currentAlerts(),body=make("div",{},text(hubConfirmed?"Confirmed Hub alerts · read state is local to this device.":"Last confirmed alerts · offline/unverified; sync for current information."));
+ if(!list.length)body.append(text("No new alerts. Current deadlines and work remain visible on your Board."));
+ if(list.length)body.append(btn("Mark all read",()=>{for(const event of list)event.read=true;saveAlerts();showAlerts();renderStatus();}));
+ for(const event of [...list].reverse()){
+  const r=byId(records(),event.id);if(!r||!scopedRecord(r))continue;
+  body.append(make("div",{class:"panel alert-row"},chip(alertLabels[event.type],event.type==="overdue"?"due-over":event.type==="due-soon"?"due-soon":""),make("strong",{},r.title),text(title(r.workspaceId)+" · "+event.day),btn(event.read?"Open task":"Open & mark read",()=>{event.read=true;saveAlerts();renderStatus();detail(r.id);}),event.read?null:btn("Mark read",()=>{event.read=true;saveAlerts();showAlerts();renderStatus();})));
+ }
+ openModal("Alerts",body,"alerts");
+}
+$("alerts-button").addEventListener("click",showAlerts);
 function renderStatus(){
  if(!engine||!account)return;
  const s=engine.state,preview=account.role==="admin"&&!!previewWorkspace;
+ const alertButton=$("alerts-button"),count=currentAlerts().filter(e=>!e.read).length;alertButton.hidden=authInvalid||preview||uiState?.ownership?.readinessTools!==1;const alertLabel="Alerts"+(count?" ("+count+")":"");if(alertButton.textContent!==alertLabel)alertButton.textContent=alertLabel;
  const status=account.username+" · "+(preview?"Student view preview · read only":roleName(account)+(account.role==="lead"?" · "+scopeTitle():""));
  const condition=authInvalid||syncCondition==="error"||s.conflicts.length?"error":syncCondition;document.documentElement.dataset.syncCondition=condition;
  const message=(s.conflicts.length&&statusMessage.startsWith("Hub confirmed")?"Hub confirmed records only":statusMessage)+(s.conflicts.length?" · Sync error: review conflicts":"")+" · "+s.queue.length+" queued · "+s.conflicts.length+" conflicts";
@@ -427,6 +446,34 @@ function locateTask(r,destination){
  renderKey="";render();
 }
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&flowFull&&!$("modal").open){flowFull=false;render();$("content").querySelector(".flow-full-toggle")?.focus({preventScroll:true});}});
+function evidencePanel(r){
+ const refs=r.evidenceRefs||[],panel=box("Evidence references",text("Reference metadata only · verify the actual drawing, document or photo before approval. Files are never uploaded or fetched."));
+ if(!hubConfirmed)panel.append(make("p",{class:"small"},"Offline or unverified · referenced files may not be available."));
+ if(r.evidence)panel.append(text("Existing evidence: "+r.evidence));
+ for(const e of refs){
+  const input=make("input",{value:e.reference,readonly:"readonly","aria-label":"Reference to "+e.label});
+  panel.append(make("div",{class:"panel"},make("strong",{},e.label),text(e.type+" · Revision "+e.revision),input,btn("Copy / select reference",async()=>{input.select();try{await navigator.clipboard.writeText(e.reference);say("Reference copied.");}catch{say("Reference selected. Copy manually if clipboard access is unavailable.");}})));
+ }
+ if(!refs.length)panel.append(text("No typed references."));
+ if(!previewWorkspace&&canEdit(account,r)&&!pending(r)&&!conflicts(r).length&&!["submitted","approved"].includes(r.status)&&ownershipInfo()?.readinessTools===1)panel.append(btn("Edit evidence references",()=>evidenceEditor(r)));
+ return panel;
+}
+function evidenceEditor(r){
+ const refs=JSON.parse(JSON.stringify(r.evidenceRefs||[])),rows=make("div"),body=make("div",{},text("Use plain local paths/reference IDs or HTTPS URLs without credentials, query parameters or fragments. No sensitive information. Copy references to open with your authorized document tool."));
+ function draw(){
+  rows.replaceChildren(...refs.map((e,i)=>{
+   const type=choose([["drawing","Drawing"],["document","Document"],["photo","Photo"],["other","Other"]],e.type,{"aria-label":"Evidence type "+(i+1)});
+   type.addEventListener("change",()=>e.type=type.value);
+   const entry=(key,label,max)=>make("input",{value:e[key],maxlength:max,"aria-label":label+" "+(i+1),oninput:x=>e[key]=x.target.value});
+   return make("div",{class:"panel"},field("Type",type),field("Label",entry("label","Evidence label",120)),field("Reference",entry("reference","Evidence reference",500)),field("Revision",entry("revision","Evidence revision",80)),btn("Remove reference",()=>{refs.splice(i,1);draw();},"danger"));
+  }));
+ }
+ draw();body.append(rows,btn("Add reference",()=>{if(refs.length<12){refs.push({type:"drawing",label:"",reference:"",revision:""});draw();}}),btn("Save references",async()=>{try{
+  if(refs.some(e=>!e.label.trim()||!e.reference.trim()||!e.revision.trim()))throw Error("Enter label, reference and revision for every reference");
+  engine.enqueue("evidence",r.id,{evidenceRefs:refs},"",{baseRev:r.rev});detail(r.id);await syncNow();if(modalContext===r.id)detail(r.id);
+ }catch(e){say(e.message);}},"primary"),btn("Cancel",()=>detail(r.id)));
+ openModal("Edit evidence references",body);
+}
 function detail(id){
  const r=byId(records(),id);if(!r)return;
  const q=pending(r),cf=conflicts(r),status=effectiveStatus(r,records()),basis=Object.fromEntries(r.links.map(k=>[k,byId(records(),k)?.rev||0]));
@@ -449,7 +496,7 @@ function detail(id){
  }
  if(dueWarning(r).label)body.append(chip(dueWarning(r).label,dueWarning(r).kind));
 
- if(WORK.includes(r.kind))body.append(dependencyPanel(r));
+ if(WORK.includes(r.kind)){body.append(dependencyPanel(r));if(scopedRecord(r)&&(ownershipInfo()?.readinessTools===1||r.evidenceRefs?.length))body.append(evidencePanel(r));}
  if(r.traceIds.length)advanced.append(make("h3",{},"Related evidence / traceability"),...r.traceIds.map(k=>btn(title(k),()=>detail(k))));
  const inverse=records().filter(x=>x.traceIds?.includes(r.id));if(inverse.length)advanced.append(make("h3",{},"Linked from"),...inverse.map(x=>btn(x.title,()=>detail(x.id))));
  if(WORK.includes(r.kind)){const reasons=readiness(r,records());if(reasons.length&&r.status==="in-progress")body.append(make("p",{class:"small"},reasons.join(" · ")));}
@@ -595,6 +642,12 @@ function accountEditor(existing,onSaved){
  openModal(existing?"Edit account":"New account",body);
 }
 
+function passwordReset(a,onSaved){
+ const password=make("input",{type:"password",autocomplete:"new-password","aria-label":"Replacement password",minlength:12});
+ const generate=btn("Generate unique password",()=>{password.value=Array.from(crypto.getRandomValues(new Uint8Array(18)),b=>b.toString(16).padStart(2,"0")).join("");password.type="text";password.select();});
+ const body=make("div",{},text("Reset "+a.username+" to a unique password. All of this account’s sessions will be revoked. Saved work remains; sign in again to review queued edits."),field("Replacement password",password),generate,btn("Reset password",async()=>{try{if(password.value.length<12)throw Error("Use at least 12 characters");await request("/api/accounts/password","POST",{username:a.username,password:password.value});password.value="";closeModal();say("Password reset. Existing sessions revoked.");await onSaved();}catch(e){say(e.message);}},"danger"),btn("Cancel",closeModal));
+ openModal("Reset local password",body);
+}
 function adminPage(){
  const wrap=make("div",{},make("h2",{},account.role==="mentor"?"Coach planning":"Settings"));
  const legacy=make("details",{class:"panel"},make("summary",{},"Advanced / older records"),text("Previously created requirements, decisions, handoffs, gates, evidence and meetings remain available here. Linked prerequisites are also accessible from task detail."));
@@ -615,7 +668,7 @@ function adminPage(){
   if(!customViews.length)viewsList.append(text("No custom views yet."));
  }
  async function accountsLoad(){
-  try{const data=await request("/api/accounts");previewAccounts=data.accounts;accounts.replaceChildren(...data.accounts.map(a=>make("div",{class:"row panel"},make("div",{},make("strong",{},a.username),make("p",{class:"small"},roleName(a)+(a.role==="lead"?" · "+(a.viewName?a.viewName+" · "+a.workspaceIds.map(title).join(", "):a.workspaceIds.map(title).join(", ")):"")+(a.active?"":" · Disabled"))),btn("Edit account",()=>accountEditor(a,accountsLoad)),a.active&&a.username!==account.username?btn("Disable",()=>{if(confirm("Disable this local account?"))request("/api/accounts/disable","POST",{username:a.username}).then(accountsLoad).catch(e=>say(e.message));},"danger"):null)));}
+  try{const data=await request("/api/accounts");previewAccounts=data.accounts;accounts.replaceChildren(...data.accounts.map(a=>make("div",{class:"row panel"},make("div",{},make("strong",{},a.username),make("p",{class:"small"},roleName(a)+(a.role==="lead"?" · "+(a.viewName?a.viewName+" · "+a.workspaceIds.map(title).join(", "):a.workspaceIds.map(title).join(", ")):"")+(a.active?"":" · Disabled"))),btn("Edit account",()=>accountEditor(a,accountsLoad)),a.active&&a.role!=="admin"&&ownershipInfo()?.readinessTools===1?btn("Reset password",()=>passwordReset(a,accountsLoad)):null,a.active&&a.username!==account.username?btn("Disable",()=>{if(confirm("Disable this local account?"))request("/api/accounts/disable","POST",{username:a.username}).then(accountsLoad).catch(e=>say(e.message));},"danger"):null)));}
   catch(e){accounts.replaceChildren(text(e.message));}
  }
  const viewSection=box("Custom views",text("Group selected workspaces into one reusable student view. Changes apply to every account assigned to that view."),viewsList,btn("+ New view",()=>customViewEditor(null,()=>{showViews();accountsLoad();}),"primary"));
@@ -652,7 +705,7 @@ function adminPage(){
 try{let p=JSON.parse(localStorage.getItem(pointer)),stored=p&&JSON.parse(localStorage.getItem(p.key));if(stored?.token&&stored.account){connect(p.hub,p.username);syncNow();}else showLogin();}catch(e){showLogin({},"Local cache could not be opened: "+e.message);}
 window.addEventListener("online",()=>{if(engine)syncNow();});
 window.addEventListener("offline",()=>{if(engine&&!authInvalid){syncCondition="offline";hubConfirmed=false;statusMessage="Offline / Hub unavailable · edits retained";render();}});
-window.addEventListener("offline",()=>{hubConfirmed=false;statusMessage="Offline cache · approval is last confirmed only";render();});
+window.addEventListener("offline",()=>{hubConfirmed=false;statusMessage="Offline cache · approval is last confirmed only";render();if(modalContext==="alerts"&&!authInvalid)showAlerts();});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&engine)syncNow();});
 setInterval(()=>{if(!document.hidden&&engine?.state.token&&view!=="admin")syncNow();},15000);
 if(!native&&"serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("/sw.js").catch(e=>say("Offline shell cache unavailable: "+e.message));

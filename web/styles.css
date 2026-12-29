@@ -204,3 +204,5 @@ html[data-sync-condition=offline] dialog::backdrop,html[data-sync-condition=erro
 .my-work h2,.my-work h3{margin:4px 0 8px}.my-work-group summary,.progress-groups summary{cursor:pointer;font-weight:700;min-height:44px;padding:6px}
 .my-work-group .record{margin:6px 0}.progress-summary{padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin:6px 0}.progress-summary p{margin:4px 0}.progress-summary progress{width:100%;height:12px;accent-color:#68dfa1}
 @media(max-width:550px){#nav{overflow-x:auto}#nav button{min-width:65px;padding:4px;font-size:12px}#nav button:nth-child(2){min-width:76px}}
+.alert-row{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+.alert-row strong{flex-grow:1}.alert-row p{margin:.2rem 0;flex-basis:100%}
