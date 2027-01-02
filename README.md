@@ -1,4 +1,6 @@
-# ⚡ JiggaPlan
+# JiggaPlan
+
+![Yale Jiggawattz, FRC Team 6344](docs/training/yale-jiggawattz.png)
 
 **Season planning for FIRST Robotics Competition teams.**  
 Built by Yale Jiggawattz · FRC Team 6344 · GPL-3.0-only
@@ -9,7 +11,7 @@ work. It runs on your team's own local Hub, with an Android tablet app and a
 responsive browser interface. No hosted account service, ads, AI or required
 cloud subscription.
 
-> **Current release: JiggaPlan 1.0.0.** The first stable release promotes the
+> **2027.1.0 documentation edition.** The Android app and Hub are unchanged **1.0.0**; no runtime software, APK or container was rebuilt. Continue installing software from [v1.0.0](https://github.com/Team6344/JiggaPlan/releases/tag/v1.0.0). The first stable release promotes the
 > accepted Beta 15 functionality with a separate production app identity.
 > [Download the stable release](https://github.com/Team6344/JiggaPlan/releases/tag/v1.0.0).
 > Stable means release-approved software, not a school security certification.
@@ -19,6 +21,14 @@ cloud subscription.
 ## AI-assisted development disclaimer
 
 JiggaSuite is directed by Yale Jiggawattz (FRC Team 6344). AI-assisted tools, including ChatGPT, have been used to help develop, review, test and document portions of the software. Team 6344 sets the requirements and approves releases. AI-assisted output and automated tests do not guarantee correctness; teams should independently review and test the software before use and follow current FIRST rules and school/team requirements. This disclosure concerns development, not runtime AI use. Refer to each project's documentation for its actual data handling and network behavior.
+
+## Student-first training
+
+- [Operations & Training Manual](docs/training/OPERATIONS-MANUAL.md) · [print PDF](docs/print/JiggaPlan-2027.1.0-Operations-and-Training-Manual.pdf)
+- [Student quick reference (PDF)](docs/print/JiggaPlan-2027.1.0-Student-Quick-Reference.pdf)
+- [Coach and Admin setup (PDF)](docs/print/JiggaPlan-2027.1.0-Coach-and-Admin-Setup.pdf)
+- [One-page first practice checklist](docs/print/JiggaPlan-2027.1.0-Setup-Checklist.pdf)
+- [Wiki workflow mirror](docs/wiki/Home.md) · [verification and limits](docs/VERIFICATION-2027.1.0.md)
 
 ## See it in action
 
