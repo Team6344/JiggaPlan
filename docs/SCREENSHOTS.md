@@ -97,3 +97,33 @@ node --experimental-sqlite tests/release-screenshots.mjs
 ```
 
 Requires Node.js (22.13+) with SQLite, Playwright and its supported Chromium. Set `SCREENSHOT_DIR` to keep new captures separate from the checked-in ones. Screenshots validate visual layout and workflow, not physical Fire-tablet or phone hardware, school IT or school deployment approval, or Android document-picker and file-saving behavior. Use only authorized non-sensitive planning information on your own private, approved Hub.
+
+## Student-first documentation edition (2027.1.0)
+
+The app remains 1.0.0. These new local-Hub Chromium captures show the built-in fictional practice sample, and the existing images above show a larger 96-task plan. Full images may be opened at their original size. No actual physical device or student records.
+
+- [Admin board](screenshots/18-admin-board.png)
+- [Admin accounts](screenshots/19-admin-accounts.png)
+- [Create Electrical Student, before password entry](screenshots/20-new-student-account.png)
+- [Custom view editor](screenshots/21-new-view.png)
+- [CAD workgroup portrait](screenshots/22-cad-board-portrait.png)
+- [Practice drawing before completion](screenshots/23-drawing-in-progress.png)
+- [Drawing checks completed](screenshots/24-complete-drawing.png)
+- [Drawing confirmation](screenshots/25-drawing-confirmed.png)
+- [Newly unblocked Mechanical practice bracket](screenshots/26-mechanical-ready.png)
+- [Mechanical task started](screenshots/27-start-bracket.png)
+- [Fit check ready for formal review](screenshots/28-submit-fit.png)
+- [Coach review controls](screenshots/29-coach-review.png)
+- [Coach enters correction reason](screenshots/30-return-for-correction.png)
+- [Returned task](screenshots/31-returned.png)
+- [Queued offline edit](screenshots/32-offline-queued.png)
+- [Red sync error with one conflict](screenshots/33-conflict.png)
+- [Saved operation in explicit conflict review](screenshots/34-conflict-comparison.png)
+- [Current Hub record and discard control](screenshots/35-conflict-discard.png)
+- [Technical student lead landscape](screenshots/36-technical-landscape.png)
+- [Phone-width My Work](screenshots/37-phone-my-work.png)
+- [Sign in with fictional local alias; password empty](screenshots/38-sign-in.png)
+- [Labeled crops of the actual checklist and complete control](screenshots/39-complete-checklist-controls.png)
+- [Labeled crops of saved and current record fields](screenshots/40-conflict-compare-fields.png)
+- [Labeled crops of dependency and review controls](screenshots/41-submit-for-review-control.png)
+- [Illustrative topology diagram (not screenshot)](screenshots/topology.png)
